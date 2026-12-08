@@ -1,0 +1,7 @@
+plan*
+node_modules/*
+dist/
+cdk.out/
+.env
+.env.*
+.wedding/

@@ -1,0 +1,25 @@
+{
+  "name": "wedding-qr-album",
+  "version": "1.0.0",
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=22.16"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build web",
+    "preview": "vite preview web --host 0.0.0.0"
+  }
+}

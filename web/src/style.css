@@ -1,0 +1,152 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap');
+
+:root {
+  font-family: 'DM Sans', sans-serif;
+  color: #34392f;
+  background: #f8f6f0;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 3px solid #8f5e3d; outline-offset: 5px; }
+.page { max-width: 1320px; margin: auto; padding: 0 5%; }
+.site-header { display: flex; align-items: center; justify-content: space-between; padding: 27px 0; border-bottom: 1px solid #deded3; }
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: inherit;
+  text-decoration: none;
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 30px;
+  line-height: 1;
+}
+.wordmark span {
+  color: #918367;
+  font-size: 21px;
+  font-style: italic;
+}
+.header-note { color: #6b715f; font-size: 12px; }
+.intro { text-align: center; padding: 56px 0 40px; }
+.eyebrow { margin: 0 0 18px; text-transform: uppercase; font-size: 10px; letter-spacing: 2.2px; color: #69705b; }
+h1, h2, .invitation-title { font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; }
+.couple-names {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: clamp(14px, 2.4vw, 32px);
+  margin: 10px 0 0;
+  font-size: clamp(60px, 8vw, 100px);
+  line-height: 1.15;
+  letter-spacing: -2px;
+}
+.couple-names em {
+  color: #697451;
+  font-weight: 400;
+}
+.couple-names .ampersand {
+  align-self: center;
+  color: #918367;
+  font-size: .52em;
+  font-style: italic;
+  letter-spacing: 0;
+}
+.wedding-subtitle {
+  margin: 20px 0 0;
+  color: #626952;
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 23px;
+  font-style: italic;
+  line-height: 1.4;
+}
+.intro-copy { font-size: 13px; line-height: 1.9; color: #6d7066; margin: 21px 0 0; }
+.album-card { max-width: 940px; margin: 0 auto; display: grid; grid-template-columns: .85fr 1.15fr; background: #fffefa; border: 1px solid #e1e1d6; border-radius: 6px; overflow: hidden; box-shadow: 0 12px 35px #454a2f06; }
+.invitation-panel { padding: 22px; background: #e8ecdf; }
+.invitation-border { min-height: 365px; height: 100%; border: 1px solid #bdc6ab; padding: 25px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.flower { font-size: 47px; line-height: 1; color: #6a7953; }
+.invitation-label { font-size: 10px; line-height: 1.8; letter-spacing: .5px; margin: 20px 0; color: #657154; }
+.invitation-title { font-size: 41px; line-height: 1.06; margin: 0; }
+.invitation-title em { display: block; }
+.invitation-rule { width: 30px; height: 1px; background: #9ca98a; margin: 23px 0 12px; }
+.invitation-signoff { font-size: 10px; color: #637053; }
+.signature {
+  display: block;
+  margin-top: 7px;
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 22px;
+  font-style: italic;
+}
+.share-panel { padding: 37px; align-self: center; min-width: 0; }
+h2 { font-size: 31px; line-height: 1.15; margin: 0 0 12px; }
+.share-panel > p { font-size: 12px; color: #6d7066; line-height: 1.8; margin: 0 0 25px; }
+.file-picker { text-align: center; border: 1px dashed #c7cdb9; border-radius: 4px; padding: 21px 15px; background: #fafbf6; }
+.plus { display: inline-flex; width: 34px; height: 34px; justify-content: center; align-items: center; border: 1px solid #d6dccb; border-radius: 50%; color: #68744f; font-size: 23px; }
+h3 { font-size: 12px; font-weight: 500; margin: 15px 0 8px; }
+.file-picker p { font-size: 11px; color: #6c7362; margin: 0 0 19px; }
+.file-picker button { background: #536244; color: #fff; border: 1px solid #536244; border-radius: 3px; padding: 13px 16px; font-size: 12px; font-weight: 500; display: flex; gap: 22px; align-items: center; justify-content: center; margin: auto; min-height: 44px; }
+.file-picker button:hover { background: #414f34; }
+.file-picker button span { font-size: 17px; }
+.preview-note { display: block; margin-top: 15px; font-size: 10px; line-height: 1.5; color: #727768; }
+.selection { margin-top: 21px; }
+.selection-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ready-label { display: inline-flex; align-items: center; gap: 6px; color: #536244; font-size: 10px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; }
+.ready-label::before { content: '✓'; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #dfe8d7; font-size: 10px; }
+.selection-header p { margin: 0; font-size: 12px; color: #4f5947; }
+.review-copy { margin: 8px 0 0; color: #7a8072; font-size: 11px; line-height: 1.6; }
+.text-button { color: #536244; border: 0; background: transparent; text-decoration: underline; min-height: 44px; padding: 0; font-size: 11px; }
+.memory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 11px; }
+.memory-card { position: relative; min-width: 0; border: 1px solid #e0e2d7; border-radius: 4px; overflow: hidden; background: #f8f9f4; }
+.memory-card > img, .video-preview { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.video-preview { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; background: #dfe5d5; color: #536244; }
+.video-preview span { display: grid; place-items: center; width: 29px; height: 29px; padding-left: 2px; border: 1px solid #a8b399; border-radius: 50%; font-size: 11px; }
+.video-preview small { font-size: 8px; letter-spacing: 1px; }
+.memory-details { display: grid; gap: 2px; padding: 7px 7px 8px; }
+.memory-details span { overflow: hidden; color: #4d5648; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.memory-details small { color: #858b7d; font-size: 9px; }
+.remove-button { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid #ffffffaa; border-radius: 50%; background: #34392fcc; color: #fff; font-size: 18px; line-height: 1; }
+.add-more-button { margin-top: 12px; padding: 0; border: 0; background: transparent; color: #536244; font-size: 11px; font-weight: 500; }
+footer { padding: 29px 0 35px; text-align: center; color: #737765; font-size: 11px; }
+footer span { display: block; margin-top: 12px; font-size: 19px; color: #778163; }
+
+@media (max-width: 650px) {
+  .page { padding: 0 20px; }
+  .site-header { padding: 18px 0; }
+  .header-note { font-size: 10px; }
+  .intro { padding: 40px 0 29px; }
+  .couple-names {
+    display: grid;
+    justify-items: center;
+    gap: 0;
+    font-size: clamp(56px, 15vw, 78px);
+    line-height: 1.04;
+    letter-spacing: -1px;
+  }
+  .couple-names .ampersand {
+    font-size: 31px;
+    margin: 5px 0 3px;
+    line-height: 1;
+  }
+  .wedding-subtitle {
+    max-width: 260px;
+    margin: 23px auto 0;
+    font-size: 22px;
+  }
+  .intro-copy { font-size: 12px; }
+  .desktop-break { display: none; }
+  .album-card { grid-template-columns: 1fr; }
+  .invitation-panel { padding: 14px; }
+  .invitation-border { min-height: auto; padding: 19px 10px; }
+  .flower { font-size: 32px; }
+  .invitation-label { display: none; }
+  .invitation-title { font-size: 29px; margin: 12px 0 0; }
+  .invitation-title br { display: none; }
+  .invitation-title em { display: inline; }
+  .invitation-rule { margin: 16px 0 5px; }
+  .invitation-signoff { margin-bottom: 0; }
+  .share-panel { padding: 27px 20px; }
+  h2 { font-size: 29px; }
+  .memory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
