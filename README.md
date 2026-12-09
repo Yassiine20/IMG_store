@@ -95,28 +95,27 @@ The bootstrap state's own state file stays on your computer. The test environmen
 
 **Encryption** scrambles the saved state file using an AWS-managed AES-256 key. S3 decrypts it for an authorized reader. The bucket policy also requires HTTPS while the file travels over the network.
 
-## Publish the wedding page with Terraform
+## Publish the wedding page with Amplify
 
-Install the [Paris Amplify GitHub App](https://github.com/apps/aws-amplify-eu-west-3)
-for Yassiine20/IMG_store. Create a short-lived classic personal access token with
-the admin:repo_hook scope as described in the [AWS GitHub setup guide](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html).
+In the Amplify console for Paris (`eu-west-3`), connect GitHub repository
+`Yassiine20/IMG_store` and branch `main`. Authorize the Amplify GitHub App for
+this repository. Name the app `Wedding-Images`. Confirm the build command is
+`npm run build` and the output directory is `web/dist`, then complete the
+deployment. The repository's `amplify.yml` contains the build instructions.
 
-In zsh, from the repository root, enter the token at the hidden prompt. The
-provider marks it sensitive but Terraform state can retain it. Revoke it on
-GitHub after the repository connection succeeds.
+The GitHub connection is authorized in the console. Terraform manages the app
+and branch after importing them into the existing test environment state. Find
+the app ID on the Amplify app's overview page. From the repository root, run:
 
 ```sh
 cd infra/terraform/environments/test
-read -rs 'TF_VAR_github_access_token?GitHub setup token: '
-export TF_VAR_github_access_token
-terraform apply
-unset TF_VAR_github_access_token
-terraform output -raw frontend_origin
+terraform import aws_amplify_app.wedding YOUR_APP_ID
+terraform import aws_amplify_branch.main YOUR_APP_ID/main
+terraform plan
 ```
 
-Review the proposed changes before confirming apply. Subsequent pushes to main
-trigger deployments. To start the first build if none is queued, run:
-
-```sh
-aws amplify start-job --region eu-west-3 --app-id "$(terraform output -raw hosting_app_id)" --branch-name main --job-type RELEASE
-```
+Replace `YOUR_APP_ID` with the ID shown by Amplify. Review the plan for changes
+to the imported app and branch before applying. Run `terraform apply` after the
+plan matches the console configuration. The site address is available with
+`terraform output -raw frontend_origin`. Pushes to GitHub `main` then trigger
+new deployments at that same address.
