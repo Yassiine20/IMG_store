@@ -3,44 +3,60 @@ import { useEffect, useRef, useState } from 'react';
 type SelectedFile = {
   id: string;
   file: File;
-  previewUrl: string;
+  previewUrl?: string;
 };
 
+type PageState = 'review' | 'thanks';
+
 function formatFileSize(bytes: number) {
-  if (bytes < 1_000_000) return `${Math.max(1, Math.round(bytes / 1_000))} KB`;
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
 export default function App() {
   const picker = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([]);
-  const selectedFilesRef = useRef<SelectedFile[]>([]);
-  selectedFilesRef.current = selectedFiles;
+  const [pageState, setPageState] = useState<PageState>('review');
+  const previewUrls = useRef(new Set<string>());
 
   useEffect(() => () => {
-    selectedFilesRef.current.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+    previewUrls.current.forEach(previewUrl => URL.revokeObjectURL(previewUrl));
+    previewUrls.current.clear();
   }, []);
 
   function addFiles(files: File[]) {
-    const additions = files.map(file => ({
-      id: crypto.randomUUID(),
-      file,
-      previewUrl: URL.createObjectURL(file),
-    }));
+    const additions = files.map(file => {
+      const previewUrl = file.type.startsWith('image/')
+        ? URL.createObjectURL(file)
+        : undefined;
+
+      if (previewUrl) previewUrls.current.add(previewUrl);
+
+      return { id: crypto.randomUUID(), file, previewUrl };
+    });
+
     setSelectedFiles(current => [...current, ...additions]);
+    setPageState('review');
+  }
+
+  function releasePreview(previewUrl?: string) {
+    if (!previewUrl) return;
+
+    URL.revokeObjectURL(previewUrl);
+    previewUrls.current.delete(previewUrl);
   }
 
   function removeFile(id: string) {
-    setSelectedFiles(current => {
-      const removed = current.find(item => item.id === id);
-      if (removed) URL.revokeObjectURL(removed.previewUrl);
-      return current.filter(item => item.id !== id);
-    });
+    const removed = selectedFiles.find(item => item.id === id);
+    releasePreview(removed?.previewUrl);
+    setSelectedFiles(current => current.filter(item => item.id !== id));
   }
 
   function clearFiles() {
-    selectedFiles.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+    selectedFiles.forEach(({ previewUrl }) => releasePreview(previewUrl));
     setSelectedFiles([]);
+    setPageState('review');
   }
 
   return (
@@ -99,7 +115,7 @@ export default function App() {
               </button>
               <span className="preview-note">Layout preview · files stay on your device</span>
             </div>
-            {selectedFiles.length > 0 && (
+            {selectedFiles.length > 0 && pageState === 'review' && (
               <div className="selection">
                 <div className="selection-header">
                   <div>
@@ -112,12 +128,16 @@ export default function App() {
                 <div className="memory-grid">
                   {selectedFiles.map(({ id, file, previewUrl }) => (
                     <article className="memory-card" key={id}>
-                      {file.type.startsWith('image/') ? (
-                        <img src={previewUrl} alt="Selected wedding memory" />
-                      ) : (
+                      {file.type.startsWith('image/') && previewUrl ? (
+                        <img src={previewUrl} alt="" />
+                      ) : file.type.startsWith('video/') ? (
                         <div className="video-preview" aria-label="Selected video">
                           <span aria-hidden="true">▶</span>
                           <small>VIDEO</small>
+                        </div>
+                      ) : (
+                        <div className="video-preview" aria-label="Selected file">
+                          <small>FILE</small>
                         </div>
                       )}
                       <div className="memory-details">
@@ -131,7 +151,24 @@ export default function App() {
                 <button className="add-more-button" type="button" onClick={() => picker.current?.click()}>
                   + Add more memories
                 </button>
+                <button className="share-preview-button" type="button" onClick={() => setPageState('thanks')}>
+                  Preview thank-you screen <span aria-hidden="true">↗</span>
+                </button>
               </div>
+            )}
+            {selectedFiles.length > 0 && pageState === 'thanks' && (
+              <section className="thanks-panel" aria-labelledby="thanks-heading">
+                <span className="thanks-mark" aria-hidden="true">♡</span>
+                <p className="eyebrow">A little note from Houssem &amp; Narjess</p>
+                <h3 id="thanks-heading">Thank you for sharing<br /><em>these memories.</em></h3>
+                <p className="thanks-copy">Every photo, every little moment, helps us remember the day through your eyes.</p>
+                <div className="thanks-actions">
+                  <button type="button" onClick={() => setPageState('review')}>Back to selection</button>
+                  <button className="text-button" type="button" onClick={() => { setPageState('review'); picker.current?.click(); }}>
+                    Choose more memories
+                  </button>
+                </div>
+              </section>
             )}
           </div>
         </section>

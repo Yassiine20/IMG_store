@@ -108,6 +108,17 @@ h3 { font-size: 12px; font-weight: 500; margin: 15px 0 8px; }
 .memory-details small { color: #858b7d; font-size: 9px; }
 .remove-button { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid #ffffffaa; border-radius: 50%; background: #34392fcc; color: #fff; font-size: 18px; line-height: 1; }
 .add-more-button { margin-top: 12px; padding: 0; border: 0; background: transparent; color: #536244; font-size: 11px; font-weight: 500; }
+.share-preview-button { display: flex; align-items: center; justify-content: center; gap: 18px; width: 100%; min-height: 44px; margin-top: 20px; padding: 11px 15px; border: 1px solid #536244; border-radius: 3px; background: #536244; color: #fff; font-size: 11px; font-weight: 500; }
+.share-preview-button:hover { background: #414f34; }
+.share-preview-button span { font-size: 16px; }
+.thanks-panel { padding: 30px 12px 12px; text-align: center; }
+.thanks-mark { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto 21px; border: 1px solid #c7d1bb; border-radius: 50%; color: #697451; font-family: 'Instrument Serif', Georgia, serif; font-size: 28px; }
+.thanks-panel .eyebrow { margin-bottom: 14px; font-size: 9px; letter-spacing: 1.5px; }
+.thanks-panel h3 { margin: 0; font-family: 'Instrument Serif', Georgia, serif; font-size: 35px; font-weight: 400; line-height: 1.1; }
+.thanks-panel h3 em { color: #697451; font-weight: 400; }
+.thanks-copy { max-width: 280px; margin: 17px auto 25px; color: #737a6d; font-size: 11px; line-height: 1.7; }
+.thanks-actions { display: grid; gap: 7px; justify-items: center; }
+.thanks-actions > button:first-child { width: 100%; min-height: 44px; border: 1px solid #536244; border-radius: 3px; background: #536244; color: #fff; font-size: 11px; font-weight: 500; }
 footer { padding: 29px 0 35px; text-align: center; color: #737765; font-size: 11px; }
 footer span { display: block; margin-top: 12px; font-size: 19px; color: #778163; }
 

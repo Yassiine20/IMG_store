@@ -1,7 +1,14 @@
-plan*
 node_modules/*
 dist/
-cdk.out/
 .env
 .env.*
 .wedding/
+.tools/
+**/.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+terraform.tfvars.old
+terraform.tfvars.json
+crash.log
+crash.*.log
