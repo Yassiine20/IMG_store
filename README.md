@@ -95,27 +95,28 @@ The bootstrap state's own state file stays on your computer. The test environmen
 
 **Encryption** scrambles the saved state file using an AWS-managed AES-256 key. S3 decrypts it for an authorized reader. The bucket policy also requires HTTPS while the file travels over the network.
 
-The test environment currently needs no extra input variables. Future API settings will be added when the upload service is implemented.
+## Publish the wedding page with Terraform
 
-## Publish the wedding page
+Install the [Paris Amplify GitHub App](https://github.com/apps/aws-amplify-eu-west-3)
+for Yassiine20/IMG_store. Create a short-lived classic personal access token with
+the admin:repo_hook scope as described in the [AWS GitHub setup guide](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html).
 
-In AWS Amplify Hosting, select Paris (eu-west-3) and connect the GitHub repository
-Yassiine20/IMG_store. Authorize the Amplify GitHub App for this repository only.
-Choose main, name the app wedding-qr-album, and build from the repository root
-using amplify.yml. After deployment, check the deployed commit and open the
-branch URL on a phone.
-
-Before applying the test environment, import both hosting resources. Run these
-commands from the repository root, replacing YOUR_APP_ID with the console app ID.
+In zsh, from the repository root, enter the token at the hidden prompt. The
+provider marks it sensitive but Terraform state can retain it. Revoke it on
+GitHub after the repository connection succeeds.
 
 ```sh
 cd infra/terraform/environments/test
-terraform import aws_amplify_app.wedding YOUR_APP_ID
-terraform import aws_amplify_branch.main YOUR_APP_ID/main
-terraform plan
+read -rs 'TF_VAR_github_access_token?GitHub setup token: '
+export TF_VAR_github_access_token
+terraform apply
+unset TF_VAR_github_access_token
+terraform output -raw frontend_origin
 ```
 
-Review the plan for existing storage changes and hosting replacements. Once the
-plan matches the intended resources, run terraform apply, then
-`terraform output -raw frontend_origin`. Future pushes to main publish at the
-same URL. Guest file selection currently stays on the device.
+Review the proposed changes before confirming apply. Subsequent pushes to main
+trigger deployments. To start the first build if none is queued, run:
+
+```sh
+aws amplify start-job --region eu-west-3 --app-id "$(terraform output -raw hosting_app_id)" --branch-name main --job-type RELEASE
+```

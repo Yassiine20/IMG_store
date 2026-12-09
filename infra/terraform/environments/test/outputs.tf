@@ -17,3 +17,8 @@ output "frontend_origin" {
   description = "HTTPS origin of the wedding website."
   value       = "https://${aws_amplify_branch.main.branch_name}.${aws_amplify_app.wedding.default_domain}"
 }
+
+output "hosting_app_id" {
+  description = "Amplify app ID used to inspect and start builds."
+  value       = aws_amplify_app.wedding.id
+}
