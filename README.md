@@ -96,3 +96,26 @@ The bootstrap state's own state file stays on your computer. The test environmen
 **Encryption** scrambles the saved state file using an AWS-managed AES-256 key. S3 decrypts it for an authorized reader. The bucket policy also requires HTTPS while the file travels over the network.
 
 The test environment currently needs no extra input variables. Future API settings will be added when the upload service is implemented.
+
+## Publish the wedding page
+
+In AWS Amplify Hosting, select Paris (eu-west-3) and connect the GitHub repository
+Yassiine20/IMG_store. Authorize the Amplify GitHub App for this repository only.
+Choose main, name the app wedding-qr-album, and build from the repository root
+using amplify.yml. After deployment, check the deployed commit and open the
+branch URL on a phone.
+
+Before applying the test environment, import both hosting resources. Run these
+commands from the repository root, replacing YOUR_APP_ID with the console app ID.
+
+```sh
+cd infra/terraform/environments/test
+terraform import aws_amplify_app.wedding YOUR_APP_ID
+terraform import aws_amplify_branch.main YOUR_APP_ID/main
+terraform plan
+```
+
+Review the plan for existing storage changes and hosting replacements. Once the
+plan matches the intended resources, run terraform apply, then
+`terraform output -raw frontend_origin`. Future pushes to main publish at the
+same URL. Guest file selection currently stays on the device.

@@ -12,3 +12,8 @@ output "uploads_bucket_arn" {
   description = "ARN of the private S3 bucket for wedding photos and videos."
   value       = aws_s3_bucket.uploads.arn
 }
+
+output "frontend_origin" {
+  description = "HTTPS origin of the wedding website."
+  value       = "https://${aws_amplify_branch.main.branch_name}.${aws_amplify_app.wedding.default_domain}"
+}
