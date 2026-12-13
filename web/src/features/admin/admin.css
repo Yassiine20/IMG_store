@@ -1,4 +1,8 @@
 .organizer { padding-bottom: 56px; }
+.qr-panel { max-width:680px; margin:28px auto; padding:clamp(16px,4vw,42px); text-align:center; background:#fffefa; border:1px solid #deded3; border-radius:16px; line-height:1.55; }
+.qr-panel svg { width:min(100%,320px); height:auto; }
+.qr-panel .album-tools { justify-content:center; margin:18px 0; }
+.qr-panel a { color:#46583b; padding:10px; }
 .organizer .header-note { margin-left:auto; margin-right:16px; }
 .organizer h1 { font-size:clamp(40px,5vw,68px); margin:0 auto 0 0; }
 .organizer button,.organizer select,.organizer input {

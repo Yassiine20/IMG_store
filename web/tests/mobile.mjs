@@ -1,5 +1,7 @@
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import jsQR from 'jsqr';
 import { createHash } from 'node:crypto';
 import { build } from 'vite';
 import { chromium, webkit, devices } from 'playwright';
@@ -17,6 +19,26 @@ const files = new Map(bundle.output.map(asset => ['/' + asset.fileName, asset.co
 const token = 'z'.repeat(43);
 const original = Buffer.from('local video fixture');
 const checksum = createHash('sha256').update(original).digest('base64');
+const invitation = origin + '/#invite=' + token;
+
+async function decodeExport(page, format) {
+  const pending = page.waitForEvent('download');
+  await page.getByText('Download ' + format.toUpperCase()).click();
+  const file = await pending;
+  assert.equal(file.suggestedFilename(), 'rehearsal-invitation.' + format);
+  const base64 = await readFile(await file.path(), 'base64');
+  const pixels = await page.evaluate(async src => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 400;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, 400, 400);
+    return Array.from(ctx.getImageData(0, 0, 400, 400).data);
+  }, 'data:image/' + (format === 'svg' ? 'svg+xml' : 'png') + ';base64,' + base64);
+  return jsQR(new Uint8ClampedArray(pixels), 400, 400)?.data;
+}
 for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
   const browser = await engine.launch(engine === chromium ? { args: ['--disable-gpu', '--in-process-gpu'] } : {});
   try {
@@ -24,6 +46,9 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     page.setDefaultTimeout(20000);
     await page.route('https://**/*', route => route.abort());
     let posted = false;
+    let checks = 0;
+    let closed = false;
+    let rejectBatch = false;
     page.on('pageerror', error => console.error(error.message));
     server.removeAllListeners('request');
     server.on('request', async (request, response) => {
@@ -39,6 +64,7 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       if (path.startsWith('/api/admin/')) {
         if (request.headers.authorization !== 'Bearer ' + 'a'.repeat(43)) return reply({status:401});
         if (path.endsWith('/me')) return reply({json:{alias:'organizer'}});
+        if (path.endsWith('/invitation')) return reply({json:{event:'rehearsal',url:invitation}});
         if (path.endsWith('/stats')) return reply({json:{image:1, video:1, bytes:100}});
         if (path.endsWith('/download')) return reply({json:{url:origin+'/original'}});
         const video = url.searchParams.get('type') === 'video' || url.searchParams.get('cursor');
@@ -51,12 +77,20 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         response.setHeader('Content-Disposition','attachment; filename="fixture.jpg"');
         return reply({body:original,contentType:'application/octet-stream'});
       }
+      if (path === '/api/invite/verify') {
+        assert.equal(request.method, 'POST');
+        checks++;
+        if (request.headers.authorization !== 'Bearer ' + token) return reply({status:401});
+        if (closed) return reply({status:410});
+        return reply({json:{verified:true,event:'rehearsal',uploadDeadline:'2099-01-01T00:00:00Z'}});
+      }
       if (path === '/api/config') return reply({json:{
         maxImageBytes:25000000, maxVideoBytes:500000000, maxBatchSize:5,
         maxConcurrentUploads:2, presignTtlSeconds:900, uploadsOpen:true,
         uploadDeadline:'2099-01-01T00:00:00Z', acceptedContentTypes:['video/mp4'],
       }});
       if (path === '/api/uploads') {
+        if (rejectBatch) return reply({status:401});
         const [file] = JSON.parse(body.toString()).files;
         assert.equal(request.headers.authorization, 'Bearer ' + token);
         assert.equal(file.checksumSha256, checksum);
@@ -74,12 +108,33 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html';
       return reply({body:files.get(path), contentType});
     });
-    await page.goto(origin + '/#invite=' + token);
+    await page.goto(origin);
+    await page.getByText(/Scan the wedding QR/).waitFor();
+    assert.ok(await page.locator('input[type=file]').isDisabled());
+    for (const bad of ['short', 'b'.repeat(43)]) {
+      await page.goto(origin + '/#invite=' + bad);
+      await page.getByText(/invitation is invalid/).waitFor();
+      assert.ok(await page.locator('input[type=file]').isDisabled());
+    }
+    closed = true;
+    await page.goto(invitation);
+    await page.getByText(/collection is closed/).waitFor();
+    closed = false;
+    await page.getByText('Retry').click();
     await page.getByText(/Videos up to/).waitFor();
     assert.equal(page.url(), origin + '/');
+    const beforeReload = checks;
     await page.reload();
     await page.getByText(/Videos up to/).waitFor();
+    assert.ok(checks > beforeReload);
+    rejectBatch = true;
     await page.locator('input[type=file]').setInputFiles({name:'video.mp4',mimeType:'video/mp4',buffer:original});
+    await page.getByRole('button', {name:'Share memories'}).click();
+    await page.getByText(/invitation is invalid/).waitFor();
+    assert.equal(posted, false);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('wedding-invite')), null);
+    rejectBatch = false;
+    await page.goto(invitation);
     await page.getByRole('button', {name:'Share memories'}).click();
     await page.getByText(/Thank you for sharing/).waitFor().catch(async error => {
       console.error(await page.locator('body').innerText());
@@ -109,8 +164,21 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.clock.fastForward(1801000);
     await page.getByText('Open album').waitFor();
     await login('a'.repeat(43));
+    await page.getByText('Invitation', {exact:true}).click();
+    await page.locator('.qr-panel svg').waitFor();
+    const decoded = await decodeExport(page, 'png');
+    assert.equal(decoded, invitation);
+    assert.equal(await decodeExport(page, 'svg'), invitation);
+    await page.getByText('Gallery', {exact:true}).click();
     await page.getByText('Sign out').click();
     await page.getByText('Open album').waitFor();
+    posted = false;
+    await page.goto(decoded);
+    await page.getByText(/Videos up to/).waitFor();
+    await page.locator('input[type=file]').setInputFiles({name:'video.mp4',mimeType:'video/mp4',buffer:original});
+    await page.getByRole('button', {name:'Share memories'}).click();
+    await page.getByText(/Thank you for sharing/).waitFor();
+    assert.ok(posted);
     console.log(device, 'emulation passed');
   } finally {
     await browser.close();

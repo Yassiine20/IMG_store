@@ -36,6 +36,16 @@ Other Terraform settings are max_batch_size (1â€“20), max_concurrent_uploads (1â
 earlier. Closing stops new authorizations. Existing signed forms can remain
 usable until their original expiration.
 
+## POST /invite/verify
+
+On scan and page refresh, send the URL fragment token as a bearer credential
+to this route with an empty body. A successful response includes verified=true,
+event and uploadDeadline. Store the token in sessionStorage only after success.
+Enable selection only after verification and an open GET /config response.
+On 401 clear the invitation. A 410 indicates closure. Retry temporary failures
+without discarding selected files. Each POST /uploads repeats authentication.
+Previously issued forms can still work until expiry.
+
 ## POST /uploads
 
 Send JSON with `Authorization: Bearer <invitation>`. The old single-object

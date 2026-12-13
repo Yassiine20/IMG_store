@@ -33,7 +33,7 @@ on your PATH. Use the same AWS account and profile for both tools.
 
 | Terraform directory | Owns | State |
 | --- | --- | --- |
-| `bootstrap` | Encrypted, versioned state bucket and empty secret container | Local, keep a private backup |
+| `bootstrap` | Encrypted, versioned state bucket and separate GitHub and rehearsal secret containers | Local, keep a private backup |
 | `storage` | Versioned private uploads bucket, ownership, encryption, public access block and HTTPS policy | S3 key `wedding-qr-album/test/terraform.tfstate` |
 | `hosting` | Amplify app via CloudFormation, production branch and first release | S3 key `wedding-qr-album/hosting/terraform.tfstate` |
 | `api` | Upload signer, HTTP routes and upload CORS | S3 key `wedding-qr-album/api/terraform.tfstate` |
@@ -190,12 +190,27 @@ Use a new directory for a later rehearsal and change both paths consistently.
 .wedding/venv/bin/python api/tests/rehearsal.py prepare .wedding/hardening
 ```
 
-The raw invitation stays in invite.token. Only its SHA-256 hex digest is in the
+Keep invite.token private. Only its SHA-256 hex digest is in the
 generated rehearsal.tfvars. Use the same explicit file for every rehearsal plan
 and approved apply, including suspension. Omitting it can silently select an older
 terraform.tfvars. Before switching to wedding, deliberately replace this argument
 with the correct private wedding file based on terraform.tfvars.example. Keep
 local inputs and invitation backups private and outside Git.
+
+For the fixed family QR, first review and apply bootstrap after authorization.
+The API root needs the new rehearsal_secret_arn output. Confirm the correct AWS
+account and Paris region. Initialize only the new empty rehearsal secret with
+the matching file. This separate authorized write keeps the value out of state.
+Skip this step if already initialized. Never overwrite a shared invitation by
+rerunning initialization.
+
+```sh
+secret_arn=$(terraform -chdir=infra/terraform/bootstrap output -raw rehearsal_secret_arn)
+aws secretsmanager put-secret-value --region eu-west-3 --secret-id "${secret_arn:?}" --secret-string file://.wedding/hardening/invite.token --query VersionId
+```
+
+Review and deploy the API before publishing the frontend. The frontend needs
+POST /invite/verify to enable selection. Preserve the Amplify app and main branch.
 
 ```sh
 rehearsal=../../../.wedding/hardening/rehearsal.tfvars
@@ -210,13 +225,14 @@ A changed endpoint or branch ID triggers a release. Pushes to main retain native
 For settings-only changes, apply just the API. Refreshing the page or starting a
 new batch of selections fetches current limits without an Amplify build.
 
-Encode `<frontend_origin>/#invite=<raw-token>` privately in the shared QR.
+Open /admin → Invitation on the deployed site. Save the verified rehearsal PNG
+or SVG. Use Copy link for relatives opening it on the same phone.
 Anyone with this link can upload until the deadline. The browser clears the
 fragment and keeps the invitation in sessionStorage for tab refreshes. If storage
 is unavailable, rescan after refreshing. Reselect local files after a refresh.
 Never log tokens, signed forms or QR links. Regenerate the QR after URL or token changes.
 
-See [API contract and architecture](UPLOADS.md) and [future dashboard](ADMIN.md).
+See [API contract and architecture](UPLOADS.md) and [read-only organizer dashboard](ADMIN.md).
 
 ### Verify the rehearsal
 

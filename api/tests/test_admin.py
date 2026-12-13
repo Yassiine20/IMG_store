@@ -33,6 +33,27 @@ class AdminTests(unittest.TestCase):
         self.assertIn("no-store", result["headers"]["cache-control"])
         return json.loads(result["body"])
 
+    @patch.dict(os.environ, EVENT_PREFIX="rehearsal", REHEARSAL_SECRET_ARN="fixture",
+                FRONTEND_ORIGIN="https://example.invalid",
+                INVITE_TOKEN_HASH=hashlib.sha256(b"z"*43).hexdigest())
+    @patch("admin.handler.boto3.client")
+    def test_invitation(self, client):
+        route = "GET /admin/invitation"
+        token = "z"*43
+        self.call(route, token, 401)
+        with patch.dict(os.environ, EVENT_PREFIX="wedding"):
+            self.call(route, status=409)
+        client.assert_not_called()
+        secret = client.return_value.get_secret_value
+        secret.return_value = {"SecretString": "b"*43}
+        self.call(route, status=409)
+        secret.return_value = {"SecretString": token + "\n"}
+        for key in KEYS:
+            self.assertEqual(self.call(route, key), {
+                "url": "https://example.invalid/#invite=" + token, "event": "rehearsal"})
+        secret.assert_called_with(SecretId="fixture", VersionStage="AWSCURRENT")
+        self.storage.assert_not_called()
+
     def test_authentication(self):
         for i, key in enumerate(KEYS):
             self.assertEqual(self.call("GET /admin/me", key), {"alias": str(i)})

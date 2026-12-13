@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, size, Unauthorized, type Collection, type Stats } from './api';
 import MediaGallery from './MediaGallery';
+import Invitation from './Invitation';
 import './admin.css';
 
 type Session = { key: string; alias: string };
@@ -73,6 +74,17 @@ export default function AdminApp() {
 }
 
 function Dashboard({ access, logout }: { access: string; logout: () => void }) {
+  const [invitation, show] = useState(false);
+  return <main>
+    <nav className="album-tools" aria-label="Organizer tools">
+      <button aria-pressed={!invitation} onClick={() => show(false)}>Gallery</button>
+      <button aria-pressed={invitation} onClick={() => show(true)}>Invitation</button>
+    </nav>
+    {invitation ? <Invitation access={access} logout={logout} /> : <Gallery access={access} logout={logout} />}
+  </main>;
+}
+
+function Gallery({ access, logout }: { access: string; logout: () => void }) {
   const [collection, select] = useState<Collection>('rehearsal');
   const [refresh, reload] = useState(0);
   const [stats, setStats] = useState<Stats>();
@@ -96,7 +108,7 @@ function Dashboard({ access, logout }: { access: string; logout: () => void }) {
     reload(value => value + 1);
   }
 
-  return <main>
+  return <section>
     <div className="album-tools">
       <h1>Our collection</h1>
       <select aria-label="Collection" value={collection} onChange={e => reset(e.target.value as Collection)}>
@@ -111,5 +123,5 @@ function Dashboard({ access, logout }: { access: string; logout: () => void }) {
     </dl>
     {error && <p role="alert">Statistics unavailable. Refresh to try again.</p>}
     <MediaGallery key={refresh} access={access} collection={collection} logout={logout} />
-  </main>;
+  </section>;
 }

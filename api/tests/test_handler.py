@@ -19,6 +19,21 @@ with patch.dict(os.environ, ENV):
 
 @patch.dict(os.environ, ENV)
 class HandlerTests(unittest.TestCase):
+    def test_invitation_verification(self):
+        event = {"routeKey": "POST /invite/verify", "headers": {}}
+        self.assertEqual(handler(event, None)["statusCode"], 401)
+        event["headers"]["authorization"] = "Bearer " + TOKEN
+        verified = handler(event, None)
+        self.assertEqual(verified["statusCode"], 200)
+        self.assertEqual(json.loads(verified["body"]), {
+            "verified": True, "event": "rehearsal", "uploadDeadline": ENV["UPLOAD_DEADLINE"]})
+        for changes in ({"UPLOADS_ENABLED": "false"}, {"UPLOAD_DEADLINE": "2000-01-01T00:00:00Z"}):
+            with patch.dict(os.environ, changes):
+                self.assertEqual(handler(event, None)["statusCode"], 410)
+        with patch.dict(os.environ, INVITE_TOKEN_HASH="0"*64):
+            self.assertEqual(handler(event, None)["statusCode"], 401)
+            self.post([self.file()], 401)
+
     def file(self, **overrides):
         return dict(dict(filename="IMG.jpg", uploadId=str(uuid4()), contentType="image/jpeg",
                          sizeBytes=100, checksumSha256="A"*43+"="), **overrides)
