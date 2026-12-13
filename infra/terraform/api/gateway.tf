@@ -48,6 +48,14 @@ resource "aws_apigatewayv2_stage" "live" {
   api_id      = aws_apigatewayv2_api.uploads.id
   name        = "$default"
   auto_deploy = true
+  dynamic "route_settings" {
+    for_each = aws_apigatewayv2_route.admin
+    content {
+      route_key              = route_settings.value.route_key
+      throttling_rate_limit  = route_settings.key == "GET /admin/me" ? 1 : 4
+      throttling_burst_limit = 6
+    }
+  }
   default_route_settings {
     throttling_rate_limit  = 10
     throttling_burst_limit = 20

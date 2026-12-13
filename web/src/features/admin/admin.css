@@ -1,0 +1,35 @@
+.organizer { padding-bottom: 56px; }
+.organizer .header-note { margin-left:auto; margin-right:16px; }
+.organizer h1 { font-size:clamp(40px,5vw,68px); margin:0 auto 0 0; }
+.organizer button,.organizer select,.organizer input {
+  font:inherit; color:inherit; border:1px solid #d2d7c8; background:#fffefa; border-radius:8px; padding:11px 15px;
+}
+.organizer button:hover:enabled { border-color:#576643; }
+.organizer button:disabled { opacity:.48; cursor:default; }
+.organizer button[aria-pressed=true],.organizer .primary { background:#46583b; color:white; }
+.organizer .access-card {
+  max-width:460px; margin:10vh auto; background:#fffefa; border:1px solid #dddcd0;
+  padding:clamp(24px,5vw,48px); border-radius:16px; box-shadow:0 16px 50px #3946280a;
+}
+.access-card h1 { font-size:46px; margin-bottom:28px; }
+.access-card input,.access-card button { width:100%; margin:10px 0; }
+.organizer main { font-size:14px; }
+.album-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:32px 0 20px; }
+.organizer dl { display:grid; grid-template-columns:repeat(3,1fr); background:#e5ebdc; padding:24px 0; border-radius:12px; }
+.organizer dl div { padding:0 8%; border-left:1px solid #cad3be; }
+.organizer dl div:first-child { border:0; }
+.organizer dt { font-size:12px; color:#586749; }
+.organizer dd { margin:6px 0 0; font:normal clamp(23px,4vw,44px) 'Instrument Serif',Georgia,serif; }
+.originals { display:grid; gap:18px; grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr)); }
+.originals article { padding:12px; border:1px solid #dfdfd3; border-radius:12px; background:#fffefa; min-width:0; }
+.original-preview { aspect-ratio:4/3; background:#efeee6; display:grid; place-items:center; overflow:hidden; border-radius:6px; }
+.original-preview img,.original-preview video { width:100%; height:100%; min-height:0; object-fit:contain; }
+.originals h3 { font-size:15px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-bottom:6px; }
+.originals p { margin:0 0 14px; color:#626852; }
+.originals button { width:100%; }
+.organizer .pages { justify-content:center; gap:20px; }
+@media(max-width:600px) {
+  .organizer h1 { width:100%; }
+  .organizer button { padding:11px; }
+  .organizer dl { grid-template-columns:1fr 1fr 1.5fr; }
+}

@@ -1,0 +1,79 @@
+import re
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, unquote
+
+from botocore.exceptions import ClientError
+from uploads.validation import EXTENSIONS
+
+PAGE = 24
+TTL = 300
+
+
+def kind(name):
+    if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{64}\.[a-z0-9]+", name):
+        return None
+    mime = EXTENSIONS.get(name.split(".")[1])
+    return mime.split("/")[0] if mime else None
+
+
+def stats(client, bucket, prefix):
+    counts = {"image": 0, "video": 0, "bytes": 0}
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []):
+            category = kind(obj["Key"][len(prefix):])
+            if category:
+                counts[category] += 1
+            counts["bytes"] += obj["Size"]
+    return counts
+
+
+def describe(client, bucket, prefix, name, download=False):
+    category = kind(name)
+    if not category:
+        raise ValueError()
+    params = {"Bucket": bucket, "Key": prefix + name}
+    head = client.head_object(**params)
+    original = unquote(head.get("Metadata", {}).get("original-filename", "")) or name
+    filename = re.sub(r"[/\\\x00-\x1f\x7f]", "_", original)[:255]
+    item = dict(id=name, name=filename, kind=category, bytes=head["ContentLength"],
+                modified=head["LastModified"].isoformat())
+    mime = EXTENSIONS[name.split(".")[1]]
+    if download or mime not in ("image/heic", "image/heif"):
+        disposition = "attachment" if download else "inline"
+        params.update(ResponseContentType="application/octet-stream" if download else mime,
+                      ResponseContentDisposition=disposition + "; filename*=UTF-8''" + quote(filename, safe=""),
+                      ResponseCacheControl="private, no-store")
+        item["url"] = client.generate_presigned_url("get_object", Params=params, ExpiresIn=TTL)
+    return item
+
+
+def media(client, bucket, prefix, query):
+    category = query.get("type", "all")
+    cursor = query.get("cursor")
+    if category not in ("all", "image", "video") or (cursor and len(cursor) > 4096):
+        raise ValueError()
+    names = []
+    # Never skip unreturned matches. Cap work for sparse filters.
+    for _ in range(8):
+        args = dict(Bucket=bucket, Prefix=prefix, MaxKeys=PAGE - len(names))
+        if cursor:
+            args["ContinuationToken"] = cursor
+        result = client.list_objects_v2(**args)
+        for obj in result.get("Contents", []):
+            name = obj["Key"][len(prefix):]
+            if kind(name) and category in ("all", kind(name)):
+                names.append(name)
+        cursor = result.get("NextContinuationToken")
+        if not cursor or len(names) == PAGE:
+            break
+
+    def lookup(name):
+        try:
+            return describe(client, bucket, prefix, name)
+        except ClientError as error:
+            if error.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
+                raise
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return {"items": list(filter(None, pool.map(lookup, names))), "next": cursor}

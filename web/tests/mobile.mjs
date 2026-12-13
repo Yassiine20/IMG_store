@@ -35,7 +35,22 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         response.writeHead(status, {'Content-Type': contentType || 'application/json'});
         response.end(json ? JSON.stringify(json) : body);
       }
-      const path = url.pathname === '/' ? '/index.html' : url.pathname;
+      const path = ['/', '/admin'].includes(url.pathname) ? '/index.html' : url.pathname;
+      if (path.startsWith('/api/admin/')) {
+        if (request.headers.authorization !== 'Bearer ' + 'a'.repeat(43)) return reply({status:401});
+        if (path.endsWith('/me')) return reply({json:{alias:'organizer'}});
+        if (path.endsWith('/stats')) return reply({json:{image:1, video:1, bytes:100}});
+        if (path.endsWith('/download')) return reply({json:{url:origin+'/original'}});
+        const video = url.searchParams.get('type') === 'video' || url.searchParams.get('cursor');
+        return reply({json:{items:[{id:'fixture', kind:video?'video':'image',
+          name:url.searchParams.get('event') + (video?'.mov':'.jpg'), bytes:100, modified:'2026-12-13'}],
+          next:video?null:'more'}});
+      }
+      if (path === '/original') {
+        assert.equal(request.headers.authorization, undefined);
+        response.setHeader('Content-Disposition','attachment; filename="fixture.jpg"');
+        return reply({body:original,contentType:'application/octet-stream'});
+      }
       if (path === '/api/config') return reply({json:{
         maxImageBytes:25000000, maxVideoBytes:500000000, maxBatchSize:5,
         maxConcurrentUploads:2, presignTtlSeconds:900, uploadsOpen:true,
@@ -71,6 +86,31 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       throw error;
     });
     assert.ok(posted);
+    await page.goto(origin + '/admin');
+    await page.clock.install();
+    const login = async key => {
+      await page.fill('input[type=password]', key);
+      await page.getByText('Open album').click();
+    };
+    await login(token);
+    await page.getByText('Check your organizer key.').waitFor();
+    await login('a'.repeat(43));
+    await page.getByText('rehearsal.jpg').waitFor();
+    await page.selectOption('select', 'wedding');
+    await page.getByText('wedding.jpg').waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByText('Download original').click();
+    assert.equal((await download).suggestedFilename(), 'fixture.jpg');
+    await page.getByText('Next', {exact:true}).click();
+    await page.getByText('wedding.mov').waitFor();
+    await page.getByRole('button', {name:'Videos', exact:true}).click();
+    await page.getByText('Page 1').waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.clock.fastForward(1801000);
+    await page.getByText('Open album').waitFor();
+    await login('a'.repeat(43));
+    await page.getByText('Sign out').click();
+    await page.getByText('Open album').waitFor();
     console.log(device, 'emulation passed');
   } finally {
     await browser.close();

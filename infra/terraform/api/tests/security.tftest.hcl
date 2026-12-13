@@ -1,6 +1,34 @@
 mock_provider "aws" {}
 mock_provider "archive" {}
 
+run "admin_read_only" {
+  command = plan
+  variables {
+    admin_key_hashes = { organizer = sha256("fixture") }
+  }
+  assert {
+    condition     = length(aws_apigatewayv2_route.admin) == 4 && join(",", local.admin_media_permissions[*].Action) == "s3:ListBucket,s3:GetObject" && local.admin_media_permissions[0].Condition.StringEquals["s3:prefix"] == local.admin_prefixes && length(local.admin_media_permissions[1].Resource) == 2
+    error_message = "Admin must have four routes and read-only access scoped to both event prefixes."
+  }
+}
+
+run "admin_limit" {
+  command = plan
+  variables {
+    admin_key_hashes = { for name in ["a", "b", "c", "d"] : name => sha256(name) }
+  }
+  expect_failures = [var.admin_key_hashes]
+}
+
+run "guest_key_rejected" {
+  command = plan
+  variables {
+    admin_key_hashes  = { organizer = sha256("shared") }
+    invite_token_hash = sha256("shared")
+  }
+  expect_failures = [var.admin_key_hashes]
+}
+
 variables {
   invite_token_hash = "0000000000000000000000000000000000000000000000000000000000000000"
   upload_deadline   = "2099-01-01T00:00:00Z"

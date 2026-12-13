@@ -1,0 +1,68 @@
+import hashlib
+import json
+import os
+import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from admin.handler import handler
+
+KEYS = [c * 43 for c in "abc"]
+HASHES = {str(i): hashlib.sha256(k.encode()).hexdigest() for i, k in enumerate(KEYS)}
+PHOTO = "e" * 64 + ".jpg"
+VIDEO = "f" * 64 + ".mov"
+PREFIX = "originals/wedding/"
+
+
+@patch.dict(os.environ, ADMIN_KEY_HASHES=json.dumps(HASHES), UPLOAD_BUCKET="fixture")
+class AdminTests(unittest.TestCase):
+    def setUp(self):
+        mock = patch("admin.handler.storage")
+        self.storage = mock.start()
+        self.addCleanup(mock.stop)
+        self.client = self.storage.return_value
+        self.client.head_object.return_value = {
+            "Metadata": {"original-filename": "First%20dance.jpg"}, "ContentLength": 10,
+            "LastModified": datetime.now(timezone.utc)}
+        self.client.generate_presigned_url.return_value = "https://example.invalid"
+
+    def call(self, route, key=KEYS[0], status=200, body=None, **query):
+        result = handler({"routeKey": route, "headers": {"authorization": "Bearer " + key},
+                          "queryStringParameters": query, "body": json.dumps(body)}, None)
+        self.assertEqual(result["statusCode"], status)
+        self.assertIn("no-store", result["headers"]["cache-control"])
+        return json.loads(result["body"])
+
+    def test_authentication(self):
+        for i, key in enumerate(KEYS):
+            self.assertEqual(self.call("GET /admin/me", key), {"alias": str(i)})
+        for route in ("GET /admin/me", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download"):
+            self.call(route, "g" * 43, 401, event="wedding")
+        os.environ["ADMIN_KEY_HASHES"] = "{}"
+        self.call("GET /admin/me", status=401)
+        self.storage.assert_not_called()
+
+    def test_scope_and_download(self):
+        for name in ("../wedding/" + PHOTO, PREFIX + PHOTO, "test.html", None):
+            self.call("POST /admin/media/download", event="rehearsal", body={"id": name}, status=400)
+        self.call("GET /admin/media", event="other", status=400)
+        self.client.head_object.assert_not_called()
+        result = self.call("POST /admin/media/download", event="wedding", body={"id": PHOTO})
+        self.assertEqual(result["name"], "First dance.jpg")
+        args = self.client.generate_presigned_url.call_args.kwargs
+        self.assertEqual(args["ExpiresIn"], 300)
+        self.assertEqual(args["Params"]["Key"], PREFIX + PHOTO)
+        self.assertIn("attachment", args["Params"]["ResponseContentDisposition"])
+
+    def test_stats_and_gallery(self):
+        pages = [{"Contents": [{"Key": PREFIX + PHOTO, "Size": 10}], "NextContinuationToken": "second"},
+                 {"Contents": [{"Key": PREFIX + VIDEO, "Size": 20}]}]
+        self.client.get_paginator.return_value.paginate.return_value = pages
+        self.assertEqual(self.call("GET /admin/stats", event="wedding"),
+                         {"image": 1, "video": 1, "bytes": 30})
+        self.client.list_objects_v2.side_effect = pages
+        result = self.call("GET /admin/media", event="wedding", type="video")
+        self.assertEqual([item["id"] for item in result["items"]], [VIDEO])
+        self.client.list_objects_v2.assert_called_with(Bucket="fixture", Prefix=PREFIX,
+                                                        MaxKeys=24, ContinuationToken="second")
+        self.assertEqual(self.client.generate_presigned_url.call_args.kwargs["Params"]["ResponseContentDisposition"][:6], "inline")
