@@ -11,10 +11,6 @@ resource "aws_amplify_app" "wedding" {
     target = "/index.html"
     status = "404-200"
   }
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 resource "aws_amplify_branch" "main" {
@@ -23,8 +19,4 @@ resource "aws_amplify_branch" "main" {
   framework         = "Web"
   stage             = "PRODUCTION"
   enable_auto_build = true
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }

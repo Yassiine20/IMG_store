@@ -118,3 +118,17 @@ once with `terraform import aws_amplify_app.wedding d14qinuh7ocee1` and
 `terraform import aws_amplify_branch.main d14qinuh7ocee1/main` before planning.
 Review any future plan before applying it. Pushes to GitHub `main` trigger new
 deployments at the same site address.
+
+### Removing and rebuilding the test site
+
+There is no pause switch for this static site. `terraform destroy` in
+`environments/test` can delete the Amplify app and branch. It can also delete
+the uploads bucket if it is empty; `force_destroy = false` prevents Terraform
+from emptying a bucket that contains guest files. The separate bootstrap state
+bucket remains. Always inspect the destroy plan before proceeding.
+
+Deleting the Amplify app loses its current `amplifyapp.com` address. To rebuild
+without storing a GitHub token in Terraform state, connect the repository and
+`main` branch to a new Amplify app in the console, then import that app and
+branch into the test environment state before running `terraform apply`. The
+new app ID gives a new address, so update any QR code that uses the old one.
