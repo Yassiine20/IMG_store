@@ -4,7 +4,7 @@ data "aws_secretsmanager_secret" "amplify_github" {
 
 # CloudFormation resolves the token inside AWS. Terraform only sees the ARN.
 resource "aws_cloudformation_stack" "hosting" {
-  name = "wedding-qr-album-test-hosting"
+  name = "wedding-qr-album-hosting"
   template_body = jsonencode({
     Resources = {
       Website = {

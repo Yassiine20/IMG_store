@@ -25,128 +25,97 @@ Open the address printed by Vite. Run `npm run build` to check the production bu
 
 Wedding copy is placeholder text. Google Fonts supplies DM Sans and Instrument Serif, with local fallback fonts.
 
-## Terraform foundation
+## Infrastructure in Paris
 
-The Terraform configuration supports versions from 1.8.0 up to, but not including, 2.0.0. The local project setup was prepared with Terraform 1.17.3:
+One site deploys from `Yassiine20/IMG_store` on `main`. Run the commands below
+from the repository root with Terraform 1.8 or later (below 2.0) and AWS CLI v2
+on your PATH. Use the same AWS account and profile for both tools.
+
+| Terraform directory | Owns | State |
+| --- | --- | --- |
+| `bootstrap` | Encrypted, versioned state bucket and empty secret container | Local, keep a private backup |
+| `storage` | Private uploads bucket, ownership, encryption, public access block and HTTPS policy | S3 key `wedding-qr-album/test/terraform.tfstate` |
+| `hosting` | Amplify app via CloudFormation, production branch and first release | S3 key `wedding-qr-album/hosting/terraform.tfstate` |
+
+The legacy `test` key, bucket name and tag preserve existing uploads in this
+single environment. Only run website teardown in `hosting`. Discard any old
+saved plans from `environments/test` and stop using that directory.
+
+## One-time setup
+
+Sign in and verify the account. Reuse the original bootstrap working directory
+and state if the bucket already exists. For a new installation, copy
+`infra/terraform/bootstrap/terraform.tfvars.example` to `terraform.tfvars`
+in the same directory and choose a globally unique bucket name.
 
 ```sh
-terraform version
-```
-
-## Connect Terraform to AWS
-
-Sign in to your AWS console user with the AWS CLI, then verify the identity:
-
-```sh
-aws login
+aws login --region eu-west-3
 aws sts get-caller-identity
+terraform -chdir=infra/terraform/bootstrap init
+terraform -chdir=infra/terraform/bootstrap plan
+terraform -chdir=infra/terraform/bootstrap apply
 ```
 
-Terraform's AWS provider reads the AWS CLI credentials automatically. Do not put access keys in Terraform files or commit credential files. The AWS user must have permission to sign in for local development and to create the resources in the Terraform plan.
-
-## Understanding the Terraform folders
-
-There are two Terraform folders because they manage two different jobs. `bootstrap` creates the S3 bucket where Terraform saves its state file. `environments/test` manages the wedding application's test resources, beginning with the private uploads bucket. First create the state bucket, then connect the test environment to it.
-
-Terraform folders use these file roles where needed:
-
-- `versions.tf` selects compatible Terraform and AWS provider versions and configures the AWS region.
-- `variables.tf` names values you may supply or change; the bootstrap folder uses it for the globally unique state bucket name.
-- `main.tf` describes the AWS resources for that folder.
-- `outputs.tf` displays useful values after Terraform runs.
-- The test folder also has `backend.tf`, which tells Terraform where its state file lives.
-
-This organization keeps each idea in a predictable place. `bootstrap/main.tf` creates the state bucket. `environments/test/main.tf` creates the private uploads bucket. The test environment currently has no unused placeholder variables.
-
-## Terraform remote state
-
-The bootstrap configuration creates a Secrets Manager container and an encrypted, versioned S3 bucket in `eu-west-3`. It must be initialized and applied before the test environment can use remote state.
-
-Create a private bootstrap variables file:
+Initialize both backends once per checkout. On a new machine with an existing
+bootstrap, set `state_bucket` to the existing bucket name directly.
 
 ```sh
-cd infra/terraform/bootstrap
-cp terraform.tfvars.example terraform.tfvars
+state_bucket=$(terraform -chdir=infra/terraform/bootstrap output -raw state_bucket_name)
+terraform -chdir=infra/terraform/storage init -backend-config="bucket=$state_bucket"
+terraform -chdir=infra/terraform/hosting init -backend-config="bucket=$state_bucket"
+terraform -chdir=infra/terraform/storage plan
 ```
 
-Change `state_bucket_name` to a globally unique S3 bucket name, then run:
+Existing storage should show no changes. For a new installation, review the
+plan and run `terraform -chdir=infra/terraform/storage apply` once.
+
+## Configure or rotate the GitHub token
+
+1. Install the [Paris Amplify GitHub App](https://github.com/apps/aws-amplify-eu-west-3)
+   for `Yassiine20/IMG_store` only. Keep it installed between rebuilds.
+2. Follow [AWS's programmatic setup guide](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html)
+   to create an expiring GitHub classic personal access token (PAT) with `admin:repo_hook`.
+3. In [Secrets Manager in Paris](https://eu-west-3.console.aws.amazon.com/secretsmanager/listsecrets?region=eu-west-3),
+   open `wedding-qr-album/amplify/github`. Choose **Set secret value** for the
+   empty container. For rotation, choose **Retrieve secret value → Edit**.
+4. Select **Plaintext**, paste only the raw token without quotes, JSON or a
+   trailing newline, and save. For rotation, revoke the superseded token in GitHub.
+
+Terraform looks up only the secret ARN. CloudFormation resolves the current
+secret version when it creates or updates the app. Grant the deployment identity
+`secretsmanager:GetSecretValue` on this secret. Keep the PAT out of Git,
+Terraform inputs, plans, CLI arguments and build variables. Rotation alone
+does not trigger a build. Renew the PAT before it expires for future rebuilds.
+
+## Deploy or rebuild
 
 ```sh
-terraform init
-terraform fmt -check -recursive
-terraform validate
-terraform plan
-terraform apply
+terraform -chdir=infra/terraform/hosting plan
+terraform -chdir=infra/terraform/hosting apply
+terraform -chdir=infra/terraform/hosting output -raw frontend_origin
 ```
 
-Copy the outputs into the test environment initialization command:
+Creating the branch starts an asynchronous release of `main` via AWS CLI.
+Amplify reads [amplify.yml](amplify.yml) from GitHub and publishes `web/dist`.
+Later pushes to `main` deploy automatically. Check the latest job before
+sharing the URL. Wait for `SUCCEED` and open the site on a phone.
 
 ```sh
-cd ../environments/test
-terraform init -backend-config="bucket=<state-bucket-name>"
-terraform fmt -check -recursive
-terraform validate
-```
-
-The bootstrap state's own state file stays on your computer. The test environment state is stored remotely at `wedding-qr-album/test/terraform.tfstate` inside the state bucket. The test environment also creates a separate private S3 bucket for wedding uploads. Its name includes your AWS account ID to reduce the chance of a global name collision. The uploads bucket blocks public access, enforces bucket-owner ownership, encrypts objects with S3-managed AES-256, and denies insecure HTTP requests. It does not use CORS until the website has a real origin, and media versioning is disabled to avoid retaining overwritten upload retries.
-
-**Versioning** keeps earlier copies of the state file when Terraform updates it. This helps recover Terraform's record if a later copy is damaged. It does not undo changes to AWS resources.
-
-**Encryption** scrambles the saved state file using an AWS-managed AES-256 key. S3 decrypts it for an authorized reader. The bucket policy also requires HTTPS while the file travels over the network.
-
-## Publish the wedding page with Amplify
-
-Terraform creates a CloudFormation stack for the Amplify app in Paris. CloudFormation
-resolves the GitHub token from Secrets Manager inside AWS. Terraform manages the
-production branch and starts the first release through the AWS CLI. Later pushes
-to `main` deploy automatically. The root [amplify.yml](amplify.yml) defines the
-build and publishes `web/dist`.
-
-### Set up GitHub once and renew the token when needed
-
-Keep the [Paris Amplify GitHub App](https://github.com/apps/aws-amplify-eu-west-3)
-installed for `Yassiine20/IMG_store`. Follow the
-[AWS GitHub instructions](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html)
-to create an expiring classic personal access token with `admin:repo_hook`.
-After applying bootstrap, run this from the repository root with the same AWS profile.
-
-```sh
-zsh scripts/set-amplify-token.zsh
-```
-
-Paste the token into the hidden prompt. The script sends it through standard input
-to Secrets Manager. Keep it out of Git, shell arguments, Terraform variables and
-Amplify environment variables. Limit access to this secret. The setup user needs
-permission to describe and write it. The CloudFormation deployment identity needs
-permission to read it. Renew an expired token before rebuilding.
-
-### Deploy or rebuild
-
-From the repository root with the test backend initialized, run
-
-```sh
-cd infra/terraform/environments/test
-terraform plan
-terraform apply
-terraform output -raw frontend_origin
-```
-
-Review the proposed resources before confirming. The first release runs
-asynchronously. Check for `SUCCEED` before using the URL.
-
-```sh
-app_id=$(terraform output -raw hosting_app_id)
+app_id=$(terraform -chdir=infra/terraform/hosting output -raw hosting_app_id)
 aws amplify list-jobs --region eu-west-3 --app-id "$app_id" --branch-name main --max-results 1 --query 'jobSummaries[0].status'
 ```
 
-If the build fails, fix the error and push to `main`. To retry a release
-manually, use `aws amplify start-job --region eu-west-3 --app-id "$app_id" --branch-name main --job-type RELEASE`.
+If the build fails, fix the error and push to `main`. To retry the same release,
+run `aws amplify start-job --region eu-west-3 --app-id "$app_id" --branch-name main --job-type RELEASE`.
 
-### Tear down the test environment
+## Take the website offline
 
-Review `terraform plan -destroy` before `terraform destroy`. This targets the
-site, the uploads bucket and its security settings. A nonempty bucket blocks
-bucket deletion, but other resources may already have been removed. Back up
-guest files before teardown. Bootstrap retains the state bucket and the billed
-Secrets Manager secret between deployments. Rebuilding gives the site a new
-address. Regenerate any printed QR codes that use the previous address.
+```sh
+terraform -chdir=infra/terraform/hosting plan -destroy
+terraform -chdir=infra/terraform/hosting destroy
+```
+
+Review the plan for only the hosting stack, branch and initial release marker.
+Uploads, bucket protections, state and the secret persist and can incur charges.
+Run the hosting apply again to rebuild with a valid PAT and AWS session.
+The new app gets a new URL. Regenerate the QR code before printing.

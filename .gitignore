@@ -12,3 +12,5 @@ terraform.tfvars.old
 terraform.tfvars.json
 crash.log
 crash.*.log
+plan*
+docs/
