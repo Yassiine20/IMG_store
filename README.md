@@ -60,7 +60,7 @@ This organization keeps each idea in a predictable place. `bootstrap/main.tf` cr
 
 ## Terraform remote state
 
-The bootstrap configuration creates one encrypted, versioned S3 bucket in `eu-west-3`. It must be initialized and applied before the test environment can use remote state.
+The bootstrap configuration creates a Secrets Manager container and an encrypted, versioned S3 bucket in `eu-west-3`. It must be initialized and applied before the test environment can use remote state.
 
 Create a private bootstrap variables file:
 
@@ -86,7 +86,6 @@ cd ../environments/test
 terraform init -backend-config="bucket=<state-bucket-name>"
 terraform fmt -check -recursive
 terraform validate
-terraform plan
 ```
 
 The bootstrap state's own state file stays on your computer. The test environment state is stored remotely at `wedding-qr-album/test/terraform.tfstate` inside the state bucket. The test environment also creates a separate private S3 bucket for wedding uploads. Its name includes your AWS account ID to reduce the chance of a global name collision. The uploads bucket blocks public access, enforces bucket-owner ownership, encrypts objects with S3-managed AES-256, and denies insecure HTTP requests. It does not use CORS until the website has a real origin, and media versioning is disabled to avoid retaining overwritten upload retries.
@@ -97,38 +96,57 @@ The bootstrap state's own state file stays on your computer. The test environmen
 
 ## Publish the wedding page with Amplify
 
-The site is connected to GitHub repository `Yassiine20/IMG_store` and branch
-`main` in the Amplify console for Paris (`eu-west-3`). The existing app is
-named `IMG_store` and has ID `d14qinuh7ocee1`. The repository's `amplify.yml`
-defines the build (`npm run build`, output `web/dist`). GitHub access uses the
-Amplify GitHub App; no GitHub token is stored in Terraform state.
+Terraform creates a CloudFormation stack for the Amplify app in Paris. CloudFormation
+resolves the GitHub token from Secrets Manager inside AWS. Terraform manages the
+production branch and starts the first release through the AWS CLI. Later pushes
+to `main` deploy automatically. The root [amplify.yml](amplify.yml) defines the
+build and publishes `web/dist`.
 
-The existing app and `main` branch are already imported into the test
-environment's Terraform state. To inspect them from the repository root, run:
+### Set up GitHub once and renew the token when needed
+
+Keep the [Paris Amplify GitHub App](https://github.com/apps/aws-amplify-eu-west-3)
+installed for `Yassiine20/IMG_store`. Follow the
+[AWS GitHub instructions](https://docs.aws.amazon.com/amplify/hosting/userguide/setting-up-GitHub-access.html)
+to create an expiring classic personal access token with `admin:repo_hook`.
+After applying bootstrap, run this from the repository root with the same AWS profile.
+
+```sh
+zsh scripts/set-amplify-token.zsh
+```
+
+Paste the token into the hidden prompt. The script sends it through standard input
+to Secrets Manager. Keep it out of Git, shell arguments, Terraform variables and
+Amplify environment variables. Limit access to this secret. The setup user needs
+permission to describe and write it. The CloudFormation deployment identity needs
+permission to read it. Renew an expired token before rebuilding.
+
+### Deploy or rebuild
+
+From the repository root with the test backend initialized, run
 
 ```sh
 cd infra/terraform/environments/test
-terraform state list
 terraform plan
+terraform apply
 terraform output -raw frontend_origin
 ```
 
-If the remote state ever needs to be recreated, import the existing resources
-once with `terraform import aws_amplify_app.wedding d14qinuh7ocee1` and
-`terraform import aws_amplify_branch.main d14qinuh7ocee1/main` before planning.
-Review any future plan before applying it. Pushes to GitHub `main` trigger new
-deployments at the same site address.
+Review the proposed resources before confirming. The first release runs
+asynchronously. Check for `SUCCEED` before using the URL.
 
-### Removing and rebuilding the test site
+```sh
+app_id=$(terraform output -raw hosting_app_id)
+aws amplify list-jobs --region eu-west-3 --app-id "$app_id" --branch-name main --max-results 1 --query 'jobSummaries[0].status'
+```
 
-There is no pause switch for this static site. `terraform destroy` in
-`environments/test` can delete the Amplify app and branch. It can also delete
-the uploads bucket if it is empty; `force_destroy = false` prevents Terraform
-from emptying a bucket that contains guest files. The separate bootstrap state
-bucket remains. Always inspect the destroy plan before proceeding.
+If the build fails, fix the error and push to `main`. To retry a release
+manually, use `aws amplify start-job --region eu-west-3 --app-id "$app_id" --branch-name main --job-type RELEASE`.
 
-Deleting the Amplify app loses its current `amplifyapp.com` address. To rebuild
-without storing a GitHub token in Terraform state, connect the repository and
-`main` branch to a new Amplify app in the console, then import that app and
-branch into the test environment state before running `terraform apply`. The
-new app ID gives a new address, so update any QR code that uses the old one.
+### Tear down the test environment
+
+Review `terraform plan -destroy` before `terraform destroy`. This targets the
+site, the uploads bucket and its security settings. A nonempty bucket blocks
+bucket deletion, but other resources may already have been removed. Back up
+guest files before teardown. Bootstrap retains the state bucket and the billed
+Secrets Manager secret between deployments. Rebuilding gives the site a new
+address. Regenerate any printed QR codes that use the previous address.
