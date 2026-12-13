@@ -97,25 +97,24 @@ The bootstrap state's own state file stays on your computer. The test environmen
 
 ## Publish the wedding page with Amplify
 
-In the Amplify console for Paris (`eu-west-3`), connect GitHub repository
-`Yassiine20/IMG_store` and branch `main`. Authorize the Amplify GitHub App for
-this repository. Name the app `Wedding-Images`. Confirm the build command is
-`npm run build` and the output directory is `web/dist`, then complete the
-deployment. The repository's `amplify.yml` contains the build instructions.
+The site is connected to GitHub repository `Yassiine20/IMG_store` and branch
+`main` in the Amplify console for Paris (`eu-west-3`). The existing app is
+named `IMG_store` and has ID `d14qinuh7ocee1`. The repository's `amplify.yml`
+defines the build (`npm run build`, output `web/dist`). GitHub access uses the
+Amplify GitHub App; no GitHub token is stored in Terraform state.
 
-The GitHub connection is authorized in the console. Terraform manages the app
-and branch after importing them into the existing test environment state. Find
-the app ID on the Amplify app's overview page. From the repository root, run:
+The existing app and `main` branch are already imported into the test
+environment's Terraform state. To inspect them from the repository root, run:
 
 ```sh
 cd infra/terraform/environments/test
-terraform import aws_amplify_app.wedding YOUR_APP_ID
-terraform import aws_amplify_branch.main YOUR_APP_ID/main
+terraform state list
 terraform plan
+terraform output -raw frontend_origin
 ```
 
-Replace `YOUR_APP_ID` with the ID shown by Amplify. Review the plan for changes
-to the imported app and branch before applying. Run `terraform apply` after the
-plan matches the console configuration. The site address is available with
-`terraform output -raw frontend_origin`. Pushes to GitHub `main` then trigger
-new deployments at that same address.
+If the remote state ever needs to be recreated, import the existing resources
+once with `terraform import aws_amplify_app.wedding d14qinuh7ocee1` and
+`terraform import aws_amplify_branch.main d14qinuh7ocee1/main` before planning.
+Review any future plan before applying it. Pushes to GitHub `main` trigger new
+deployments at the same site address.
