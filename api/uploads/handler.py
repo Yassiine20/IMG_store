@@ -1,0 +1,64 @@
+import json
+from functools import lru_cache
+
+import boto3
+from botocore.config import Config
+
+from .config import load_config
+from .signing import sign_upload
+from .validation import RequestError, authorize, parse_batch, parse_upload
+
+
+@lru_cache(maxsize=1)
+def client(region):
+    return boto3.client(
+        "s3", region_name=region, endpoint_url=f"https://s3.{region}.amazonaws.com",
+        config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+    )
+
+
+def response(status, body):
+    return {"statusCode": status, "headers": {"content-type": "application/json",
+            "cache-control": "no-store"}, "body": json.dumps(body)}
+
+
+def authorize_batch(files, settings):
+    results = []
+    seen = set()
+    for index, item in enumerate(files):
+        uid = item.get("uploadId") if isinstance(item, dict) else None
+        result = {"index": index, "uploadId": uid if isinstance(uid, str) else None}
+        try:
+            if isinstance(uid, str):
+                if uid in seen:
+                    raise RequestError(400, "DUPLICATE_ID", "Duplicate upload ID.")
+                seen.add(uid)
+            upload = parse_upload(item, settings.image_limit, settings.video_limit)
+        except RequestError as error:
+            result.update(status="rejected", error={"code": error.code, "message": str(error)})
+        else:
+            form = sign_upload(client(settings.region), upload, settings.bucket,
+                               settings.prefix, settings.deadline, settings.ttl)
+            result.update(status="authorized", upload=form)
+        results.append(result)
+    return results
+
+
+def handler(event, context):
+    try:
+        settings = load_config()
+        route = event.get("routeKey")
+        if route == "GET /config":
+            return response(200, settings.public())
+        if route != "POST /uploads":
+            return response(404, {"error": {"code": "NOT_FOUND"}})
+        authorize((event.get("headers") or {}).get("authorization", ""), settings.invite_hash)
+        if not settings.uploads_open:
+            raise RequestError(410, "COLLECTION_CLOSED", "The wedding collection is closed.")
+        files = parse_batch(event, settings.batch_size)
+        return response(200, {"results": authorize_batch(files, settings)})
+    except RequestError as error:
+        return response(error.status, {"error": {"code": error.code, "message": str(error)}})
+    except Exception as error:
+        print(json.dumps({"failure": type(error).__name__, "requestId": getattr(context, "aws_request_id", None)}))
+        return response(500, {"error": {"code": "SIGNING_FAILED", "message": "Please try again."}})

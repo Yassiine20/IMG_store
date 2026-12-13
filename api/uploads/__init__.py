@@ -1,0 +1,1 @@
+# Wedding upload API.

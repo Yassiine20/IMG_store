@@ -3,4 +3,8 @@ resource "aws_secretsmanager_secret" "amplify_github" {
   name        = "wedding-qr-album/amplify/github"
   description = "GitHub setup token for the Amplify repository connection"
   tags        = { Purpose = "amplify-github" }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

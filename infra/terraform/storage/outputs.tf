@@ -12,3 +12,7 @@ output "uploads_bucket_arn" {
   description = "ARN of the private S3 bucket for wedding photos and videos."
   value       = aws_s3_bucket.uploads.arn
 }
+
+output "uploads_account_id" {
+  value = data.aws_caller_identity.current.account_id
+}

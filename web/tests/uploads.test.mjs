@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { test, after } from 'node:test';
+import { createServer } from 'vite';
+
+const server = await createServer({
+  server: { middlewareMode: true, hmr: false, ws: false }, configFile: false,
+  define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://example.invalid') },
+});
+after(() => server.close());
+const load = name => server.ssrLoadModule('/web/src/features/uploads/' + name + '.ts');
+const { runQueue } = await load('uploadQueue');
+const { Failure, settings } = await load('api');
+const config = {
+  maxImageBytes: 25000000, maxVideoBytes: 500000000, maxBatchSize: 5, maxConcurrentUploads: 2,
+  acceptedContentTypes: ['image/jpeg', 'video/mp4'], uploadsOpen: true,
+  uploadDeadline: '2099-01-01T00:00:00Z', presignTtlSeconds: 900,
+};
+const items = n => Array.from({ length: n }, (_, i) => ({
+  id: String(i), file: { name: String(i), type: i ? 'image/jpeg' : 'video/mp4', size: i ? 5 : 500000000 },
+}));
+const forms = batch => batch.map(({ id }, index) => ({
+  status: 'authorized', index, uploadId: id, upload: { expiresAt: config.uploadDeadline },
+}));
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+for (const [guests, count] of [[5,5], [20,5], [50,10], [100,5]]) {
+  test(guests + ' simultaneous guest queues', async () => {
+    await Promise.all(Array.from({ length: guests }, async () => {
+      let active = 0, signing = 0;
+      const done = [];
+      await runQueue(items(count), config, {
+        checksum: async () => 'digest',
+        async authorize(batch) {
+          assert.ok(batch.length <= config.maxBatchSize);
+          assert.equal(++signing, 1);
+          await wait(1);
+          signing--;
+          return forms(batch);
+        },
+        async transfer(file) {
+          assert.ok(++active <= config.maxConcurrentUploads);
+          await wait(file.name === '0' ? 40 : 1);
+          active--;
+        },
+        update(id, value) { if (value.state === 'Uploaded') done.push(id); },
+      });
+      assert.equal(new Set(done).size, count);
+      assert.ok(done.indexOf('2') < done.indexOf('0'));
+    }));
+  });
+}
+
+test('partial failure, expired form, throttling and interrupted transfer', async () => {
+  const final = {}, calls = {}, sends = {};
+  await runQueue(items(4), config, {
+    checksum: async () => 'digest',
+    async authorize(batch) {
+      return forms(batch).map(result => {
+        const id = result.uploadId;
+        calls[id] = (calls[id] || 0) + 1;
+        if (id === '1') return { status: 'rejected', error: { message: 'Invalid' } };
+        if (id === '2' && calls[id] === 1) result.upload.expiresAt = '2000-01-01T00:00:00Z';
+        return result;
+      });
+    },
+    async transfer(file) {
+      const id = file.name;
+      sends[id] = (sends[id] || 0) + 1;
+      if (sends[id] === 1 && ['0','3'].includes(id)) throw new Failure('retry', id === '0' ? 429 : 0);
+    },
+    update(id, value) { final[id] = value.state; },
+  });
+  assert.deepEqual(final, {0:'Uploaded', 1:'Failed', 2:'Uploaded', 3:'Uploaded'});
+  assert.deepEqual(sends, {0:2, 2:1, 3:2});
+  assert.equal(calls[2], 2);
+});
+
+test('public settings refresh without rebuild, including 429 recovery', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!calls++) return new Response(null, {status:429, headers:{'Retry-After':'0'}});
+    return Response.json({...config, maxBatchSize:calls});
+  });
+  assert.equal((await settings()).maxBatchSize, 2);
+  assert.equal((await settings()).maxBatchSize, 3);
+});
+
+test('invitation survives reload and can be cleared', async () => {
+  const { readInvite, forgetInvite } = await load('invitation');
+  const token = 'b'.repeat(43);
+  globalThis.location = {hash:'#invite='+token, pathname:'/', search:''};
+  globalThis.history = {replaceState() {location.hash='';}};
+  const store = new Map();
+  globalThis.sessionStorage = {getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k)};
+  assert.equal(readInvite(), token);
+  assert.equal(location.hash, '');
+  assert.equal(readInvite(), token);
+  forgetInvite();
+  assert.ok(!readInvite());
+});

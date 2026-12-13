@@ -1,7 +1,8 @@
 terraform {
   backend "s3" {
-    key     = "wedding-qr-album/hosting/terraform.tfstate"
-    region  = "eu-west-3"
-    encrypt = true
+    key          = "wedding-qr-album/hosting/terraform.tfstate"
+    region       = "eu-west-3"
+    encrypt      = true
+    use_lockfile = true
   }
 }

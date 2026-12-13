@@ -1,0 +1,107 @@
+import hashlib
+import json
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+TOKEN = "a" * 43
+ENV = dict(AWS_REGION="eu-west-3", AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+           UPLOAD_BUCKET="test-bucket", EVENT_PREFIX="rehearsal",
+           INVITE_TOKEN_HASH=hashlib.sha256(TOKEN.encode()).hexdigest(),
+           UPLOAD_DEADLINE="2099-01-01T00:00:00Z", MAX_IMAGE_BYTES="25000000",
+           MAX_VIDEO_BYTES="500000000", PRESIGN_TTL_SECONDS="900",
+           MAX_BATCH_SIZE="5", MAX_CONCURRENT_UPLOADS="2")
+
+with patch.dict(os.environ, ENV):
+    from uploads.handler import handler
+
+
+@patch.dict(os.environ, ENV)
+class HandlerTests(unittest.TestCase):
+    def file(self, **overrides):
+        return dict(dict(filename="IMG.jpg", uploadId=str(uuid4()), contentType="image/jpeg",
+                         sizeBytes=100, checksumSha256="A"*43+"="), **overrides)
+
+    def post(self, files, status=200):
+        event = {"routeKey": "POST /uploads", "headers": {"authorization": "Bearer " + TOKEN},
+                 "body": json.dumps({"files": files})}
+        result = handler(event, None)
+        self.assertEqual(result["statusCode"], status)
+        return json.loads(result["body"]).get("results")
+
+    def test_access_and_deadline(self):
+        event = {"routeKey": "POST /uploads", "body": "{", "headers": {}}
+        self.assertEqual(handler(event, None)["statusCode"], 401)
+        event["headers"]["authorization"] = "Bearer " + TOKEN
+        self.assertEqual(handler(event, None)["statusCode"], 400)
+        os.environ["UPLOAD_DEADLINE"] = "2000-01-01T00:00:00Z"
+        self.post([self.file()], 410)
+        self.assertFalse(json.loads(handler({"routeKey": "GET /config"}, None)["body"])["uploadsOpen"])
+
+    def test_public_config(self):
+        result = handler({"routeKey": "GET /config"}, None)
+        self.assertEqual(result["headers"]["cache-control"], "no-store")
+        settings = json.loads(result["body"])
+        self.assertEqual(set(settings), {"maxImageBytes", "maxVideoBytes", "maxBatchSize",
+                         "maxConcurrentUploads", "uploadsOpen", "uploadDeadline",
+                         "acceptedContentTypes", "presignTtlSeconds"})
+        self.assertTrue(settings["uploadsOpen"])
+        self.assertEqual(settings["maxVideoBytes"], 500000000)
+        self.assertNotIn(ENV["INVITE_TOKEN_HASH"], result["body"])
+
+    def test_bounds(self):
+        self.post([], 400)
+        self.post([self.file() for _ in range(6)], 400)
+        self.post([self.file(filename="é"*65536)], 413)
+        for count in (1, 5, 20):
+            os.environ["MAX_BATCH_SIZE"] = str(count)
+            files = [self.file(filename="é"*125+".jpg") for _ in range(count)]
+            self.assertEqual([r["status"] for r in self.post(files)], ["authorized"]*count)
+            self.post(files+[self.file()], 400)
+
+    def test_partial_and_duplicate(self):
+        valid = self.file()
+        results = self.post([None, valid, self.file(sizeBytes=25000001), valid, self.file()])
+        self.assertEqual([r["index"] for r in results], list(range(5)))
+        self.assertEqual([r.get("error", {}).get("code") for r in results],
+                         ["INVALID_FILE", None, "FILE_TOO_LARGE", "DUPLICATE_ID", None])
+        for index in (0, 2, 3):
+            self.assertNotIn("upload", results[index])
+
+    def test_switch_and_deadline(self):
+        for enabled in ("true", "false"):
+            for expired in (True, False):
+                deadline = "2000-01-01T00:00:00Z" if expired else ENV["UPLOAD_DEADLINE"]
+                with patch.dict(os.environ, UPLOADS_ENABLED=enabled, UPLOAD_DEADLINE=deadline):
+                    expected = enabled == "true" and not expired
+                    public = json.loads(handler({"routeKey": "GET /config"}, None)["body"])
+                    self.assertEqual(public["uploadsOpen"], expected)
+                    self.assertNotIn("uploadsEnabled", public)
+                    self.post([self.file()], 200 if expected else 410)
+
+    def test_ttl_and_switch_validation(self):
+        from uploads.config import load_config
+        os.environ.pop("PRESIGN_TTL_SECONDS", None)
+        os.environ.pop("UPLOADS_ENABLED", None)
+        self.assertTrue(load_config().uploads_open)
+        self.assertEqual(load_config().ttl, 900)
+        for ttl in ("59", "3601", "60.5", "abc"):
+            with patch.dict(os.environ, PRESIGN_TTL_SECONDS=ttl), self.assertRaises(ValueError):
+                load_config()
+        for ttl in ("60", "900", "3600"):
+            with patch.dict(os.environ, PRESIGN_TTL_SECONDS=ttl):
+                self.assertEqual(load_config().ttl, int(ttl))
+        with patch.dict(os.environ, UPLOADS_ENABLED="yes"), self.assertRaises(ValueError):
+            load_config()
+
+    def test_config_ranges(self):
+        from uploads.config import load_config
+        for key, high in (("MAX_BATCH_SIZE", 20), ("MAX_CONCURRENT_UPLOADS", 4),
+                          ("MAX_IMAGE_BYTES", 100_000_000), ("MAX_VIDEO_BYTES", 1_000_000_000)):
+            for value in ("0", "2.5", str(high+1)):
+                with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
+                    load_config()
+            for valid in (1, high):
+                with patch.dict(os.environ, {key: str(valid)}):
+                    load_config()

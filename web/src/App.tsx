@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { useUploads } from './features/uploads/useUploads';
+
 type SelectedFile = {
   id: string;
   file: File;
@@ -15,6 +17,7 @@ function formatFileSize(bytes: number) {
 }
 
 export default function App() {
+  const { busy, message, config, share, progress, refresh, reset } = useUploads();
   const picker = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([]);
   const [pageState, setPageState] = useState<PageState>('review');
@@ -24,6 +27,18 @@ export default function App() {
     previewUrls.current.forEach(previewUrl => URL.revokeObjectURL(previewUrl));
     previewUrls.current.clear();
   }, []);
+
+  const uploaded = selectedFiles.filter(item => progress[item.id]?.state === 'Uploaded').length;
+  const total = selectedFiles.reduce((sum, item) => sum + item.file.size, 0);
+  const percent = Math.floor(selectedFiles.reduce((sum, item) =>
+    sum + item.file.size * (progress[item.id]?.percent ?? 0), 0) / (total || 1));
+
+  async function submit() {
+    if (await share(selectedFiles)) {
+      clearFiles();
+      setPageState('thanks');
+    }
+  }
 
   function addFiles(files: File[]) {
     const additions = files.map(file => {
@@ -56,6 +71,7 @@ export default function App() {
   function clearFiles() {
     selectedFiles.forEach(({ previewUrl }) => releasePreview(previewUrl));
     setSelectedFiles([]);
+    reset();
     setPageState('review');
   }
 
@@ -94,14 +110,15 @@ export default function App() {
           <div className="share-panel">
             <h2 id="share-heading">Your moments belong here.</h2>
             <p>A little glimpse of the day, a memory we’ll keep forever.</p>
-            <div className="file-picker">
+            <div className="file-picker" hidden={pageState === 'thanks'}>
               <span className="plus" aria-hidden="true">+</span>
               <h3>Bring your memories together</h3>
               <p>Choose your favourite photos and videos.</p>
               <input
                 ref={picker}
                 type="file"
-                accept="image/*,video/*"
+                accept={config?.acceptedContentTypes.join(',') ?? 'image/*,video/*'}
+                disabled={busy}
                 multiple
                 hidden
                 aria-label="Choose photos and videos"
@@ -110,11 +127,12 @@ export default function App() {
                   event.target.value = '';
                 }}
               />
-              <button type="button" onClick={() => picker.current?.click()}>
+              <button type="button" disabled={busy} onClick={() => picker.current?.click()}>
                 Choose photos & videos <span aria-hidden="true">↗</span>
               </button>
-              <span className="preview-note">Layout preview · files stay on your device</span>
+              <span className="preview-note">{config && `Photos up to ${config.maxImageBytes / 1e6} MB · Videos up to ${config.maxVideoBytes / 1e6} MB`}</span>
             </div>
+            {message && <p role="status">{message} {!config && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</p>}
             {selectedFiles.length > 0 && pageState === 'review' && (
               <div className="selection">
                 <div className="selection-header">
@@ -122,9 +140,13 @@ export default function App() {
                     <span className="ready-label">Ready to share</span>
                     <p role="status">{selectedFiles.length} {selectedFiles.length === 1 ? 'memory selected' : 'memories selected'}</p>
                   </div>
-                  <button className="text-button" type="button" onClick={clearFiles}>Clear all</button>
+                  <button className="text-button" type="button" disabled={busy} onClick={clearFiles}>Clear all</button>
                 </div>
                 <p className="review-copy">Everything looks lovely. You can add a few more moments or review your selection below.</p>
+                {(busy || uploaded > 0) && <div role="status" className="upload-summary">
+                  {uploaded} of {selectedFiles.length} shared · {percent}%
+                  <progress max="100" value={percent} />
+                </div>}
                 <div className="memory-grid">
                   {selectedFiles.map(({ id, file, previewUrl }) => (
                     <article className="memory-card" key={id}>
@@ -144,26 +166,29 @@ export default function App() {
                         <span title={file.name}>{file.name}</span>
                         <small>{formatFileSize(file.size)}</small>
                       </div>
-                      <button className="remove-button" type="button" aria-label={`Remove ${file.name}`} onClick={() => removeFile(id)}>×</button>
+                      {progress[id] && <div className="upload-status">
+                        {progress[id].message ?? progress[id].state}
+                        {progress[id].state === 'Uploading' && <progress value={progress[id].percent} max="100" />}
+                      </div>}
+                      <button disabled={busy} className="remove-button" type="button" aria-label={`Remove ${file.name}`} onClick={() => removeFile(id)}>×</button>
                     </article>
                   ))}
                 </div>
-                <button className="add-more-button" type="button" onClick={() => picker.current?.click()}>
+                <button className="add-more-button" type="button" disabled={busy} onClick={() => picker.current?.click()}>
                   + Add more memories
                 </button>
-                <button className="share-preview-button" type="button" onClick={() => setPageState('thanks')}>
-                  Preview thank-you screen <span aria-hidden="true">↗</span>
+                <button className="share-preview-button" type="button" disabled={busy || !!message} onClick={submit}>
+                  {busy ? 'Sharing…' : uploaded === selectedFiles.length ? 'Finish' : uploaded ? 'Share remaining memories' : 'Share memories'} <span aria-hidden="true">↗</span>
                 </button>
               </div>
             )}
-            {selectedFiles.length > 0 && pageState === 'thanks' && (
+            {pageState === 'thanks' && (
               <section className="thanks-panel" aria-labelledby="thanks-heading">
                 <span className="thanks-mark" aria-hidden="true">♡</span>
                 <p className="eyebrow">A little note from Houssem &amp; Narjess</p>
                 <h3 id="thanks-heading">Thank you for sharing<br /><em>these memories.</em></h3>
                 <p className="thanks-copy">Every photo, every little moment, helps us remember the day through your eyes.</p>
                 <div className="thanks-actions">
-                  <button type="button" onClick={() => setPageState('review')}>Back to selection</button>
                   <button className="text-button" type="button" onClick={() => { setPageState('review'); picker.current?.click(); }}>
                     Choose more memories
                   </button>

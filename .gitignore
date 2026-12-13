@@ -14,3 +14,5 @@ crash.log
 crash.*.log
 plan*
 docs/
+__pycache__/
+*.tfplan

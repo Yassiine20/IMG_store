@@ -3,6 +3,18 @@ data "aws_caller_identity" "current" {}
 resource "aws_s3_bucket" "uploads" {
   bucket        = "wedding-qr-album-test-${data.aws_caller_identity.current.account_id}-uploads"
   force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket_versioning" "uploads" {
+  bucket = aws_s3_bucket.uploads.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
 }
 
 resource "aws_s3_bucket_ownership_controls" "uploads" {
@@ -36,7 +48,7 @@ resource "aws_s3_bucket_policy" "uploads_require_tls" {
   bucket = aws_s3_bucket.uploads.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Sid       = "DenyInsecureTransport"
       Effect    = "Deny"
       Principal = "*"
@@ -50,6 +62,12 @@ resource "aws_s3_bucket_policy" "uploads_require_tls" {
           "aws:SecureTransport" = "false"
         }
       }
-    }]
+      }], var.emergency_upload_block ? [{
+      Sid       = "EmergencyPauseOriginalWrites"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:PutObject"
+      Resource  = "${aws_s3_bucket.uploads.arn}/originals/*"
+    }] : [])
   })
 }

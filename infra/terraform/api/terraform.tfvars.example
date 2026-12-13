@@ -1,0 +1,5 @@
+event_prefix = "rehearsal"
+invite_token_hash = "<sha256-hex>"
+upload_deadline = "2027-01-01T00:00:00Z"
+uploads_enabled = true
+presign_ttl_seconds = 900

@@ -30,24 +30,24 @@ resource "aws_cloudformation_stack" "hosting" {
 }
 
 resource "aws_amplify_branch" "main" {
-  app_id            = aws_cloudformation_stack.hosting.outputs["AppId"]
-  branch_name       = "main"
-  framework         = "Web"
-  stage             = "PRODUCTION"
-  enable_auto_build = true
+  app_id                = aws_cloudformation_stack.hosting.outputs["AppId"]
+  branch_name           = "main"
+  framework             = "Web"
+  stage                 = "PRODUCTION"
+  enable_auto_build     = true
+  environment_variables = local.api_url == null ? {} : { VITE_API_BASE_URL = local.api_url }
 }
 
 # A new branch needs an initial release before the next GitHub push.
 resource "terraform_data" "initial_release" {
-  lifecycle {
-    replace_triggered_by = [aws_amplify_branch.main.id]
-  }
+  triggers_replace = [aws_amplify_branch.main.id, local.api_url]
 
   provisioner "local-exec" {
     environment = {
+      AWS_REGION     = data.aws_region.current.region
       AMPLIFY_APP    = aws_amplify_branch.main.app_id
       AMPLIFY_BRANCH = aws_amplify_branch.main.branch_name
     }
-    command = "aws amplify start-job --region eu-west-3 --app-id \"$AMPLIFY_APP\" --branch-name \"$AMPLIFY_BRANCH\" --job-type RELEASE --query jobSummary.jobId --output text"
+    command = "aws amplify start-job --app-id \"$AMPLIFY_APP\" --branch-name \"$AMPLIFY_BRANCH\" --job-type RELEASE --query jobSummary.jobId --output text"
   }
 }
