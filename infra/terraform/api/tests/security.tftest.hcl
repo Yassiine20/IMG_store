@@ -7,8 +7,12 @@ run "admin_read_only" {
     admin_key_hashes = { organizer = sha256("fixture") }
   }
   assert {
-    condition     = length(aws_apigatewayv2_route.admin) == 4 && join(",", local.admin_media_permissions[*].Action) == "s3:ListBucket,s3:GetObject" && local.admin_media_permissions[0].Condition.StringEquals["s3:prefix"] == local.admin_prefixes && length(local.admin_media_permissions[1].Resource) == 2
-    error_message = "Admin must have four routes and read-only access scoped to both event prefixes."
+    condition     = contains(local.admin_routes, "GET /admin/invitation") && join(",", local.admin_media_permissions[*].Action) == "s3:ListBucket,s3:GetObject" && local.admin_media_permissions[0].Condition.StringEquals["s3:prefix"] == local.admin_prefixes && length(local.admin_media_permissions[1].Resource) == 2
+    error_message = "Admin must support invitations and read-only access scoped to both event prefixes."
+  }
+  assert {
+    condition     = aws_apigatewayv2_route.verify.route_key == "POST /invite/verify" && !contains(keys(aws_lambda_function.signer.environment[0].variables), "REHEARSAL_SECRET_ARN") && aws_lambda_function.admin.environment[0].variables["INVITE_TOKEN_HASH"] == aws_lambda_function.signer.environment[0].variables["INVITE_TOKEN_HASH"]
+    error_message = "Only admin may retrieve the token. Both handlers must agree on its digest."
   }
 }
 
@@ -36,7 +40,7 @@ variables {
 
 override_data {
   target = data.terraform_remote_state.bootstrap
-  values = { outputs = { state_bucket_name = "mock-state" } }
+  values = { outputs = { state_bucket_name = "mock-state", rehearsal_secret_arn = "arn:aws:secretsmanager:eu-west-3:123456789012:secret:rehearsal-abcdef" } }
 }
 
 override_data {

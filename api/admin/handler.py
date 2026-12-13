@@ -5,6 +5,7 @@ from functools import lru_cache
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from uploads.validation import authorize, RequestError
 
 from .auth import authenticate
 from .media import describe, media, stats
@@ -32,6 +33,18 @@ def handler(event, context):
         if route == "GET /admin/me":
             result = {"alias": alias}
             collection = None
+        elif route == "GET /admin/invitation":
+            collection = os.environ["EVENT_PREFIX"]
+            if collection != "rehearsal":
+                return response(409, {"error": "Rehearsal is not active"})
+            secret = boto3.client("secretsmanager").get_secret_value(
+                SecretId=os.environ["REHEARSAL_SECRET_ARN"], VersionStage="AWSCURRENT")
+            token = secret.get("SecretString", "").strip()
+            try:
+                authorize("Bearer " + token, os.environ["INVITE_TOKEN_HASH"])
+            except RequestError:
+                return response(409, {"error": "Invitation does not match the rehearsal"})
+            result = {"event": collection, "url": os.environ["FRONTEND_ORIGIN"] + "/#invite=" + token}
         else:
             query = event.get("queryStringParameters") or {}
             collection = query.get("event")

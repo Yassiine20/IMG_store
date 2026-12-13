@@ -12,7 +12,10 @@ export function readInvite() {
   const token = params.get('invite')!;
   history.replaceState(history.state, '', location.pathname + location.search);
   forgetInvite();
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  try { sessionStorage.setItem(key, token); } catch { /* Remains in memory. */ }
+  if (params.getAll('invite').length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   return token;
+}
+
+export function rememberInvite(token: string) {
+  try { sessionStorage.setItem(key, token); } catch { /* Remains in memory. */ }
 }

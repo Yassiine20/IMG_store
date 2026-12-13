@@ -39,6 +39,15 @@ async function request(path: string, options: RequestInit = {}) {
   }
 }
 
+export async function verifyInvite(token: string) {
+  const result: { verified: boolean; event: string; uploadDeadline: string } = await request('/invite/verify', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token },
+  });
+  if (result.verified !== true || !['rehearsal', 'wedding'].includes(result.event) ||
+      !Number.isFinite(Date.parse(result.uploadDeadline))) throw new Failure('Verification unavailable', 503);
+  return result;
+}
+
 export async function settings(): Promise<Settings> {
   const config: Settings = await request('/config');
   const limits = [config.maxImageBytes, config.maxVideoBytes, config.maxBatchSize,

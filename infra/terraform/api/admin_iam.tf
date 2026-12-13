@@ -34,6 +34,11 @@ resource "aws_iam_role_policy" "admin" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat(local.admin_media_permissions, [{
+      Effect    = "Allow"
+      Action    = "secretsmanager:GetSecretValue"
+      Resource  = data.terraform_remote_state.bootstrap.outputs.rehearsal_secret_arn
+      Condition = { StringEquals = { "secretsmanager:VersionStage" = "AWSCURRENT" } }
+      }, {
       Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = "${aws_cloudwatch_log_group.admin.arn}:*"

@@ -1,5 +1,5 @@
 locals {
-  admin_routes = toset(["GET /admin/me", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download"])
+  admin_routes = toset(["GET /admin/me", "GET /admin/invitation", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download"])
 }
 
 resource "aws_apigatewayv2_integration" "admin" {

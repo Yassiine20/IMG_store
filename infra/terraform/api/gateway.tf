@@ -1,3 +1,16 @@
+resource "aws_apigatewayv2_route" "verify" {
+  api_id    = aws_apigatewayv2_api.uploads.id
+  route_key = "POST /invite/verify"
+  target    = "integrations/${aws_apigatewayv2_integration.signer.id}"
+}
+
+resource "aws_lambda_permission" "verify" {
+  function_name = aws_lambda_function.signer.function_name
+  action        = "lambda:InvokeFunction"
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.uploads.execution_arn}/$default/POST/invite/verify"
+}
+
 resource "aws_apigatewayv2_api" "uploads" {
   name          = "wedding-uploads"
   protocol_type = "HTTP"

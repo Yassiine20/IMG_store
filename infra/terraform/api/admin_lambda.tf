@@ -50,8 +50,12 @@ resource "aws_lambda_function" "admin" {
   depends_on       = [aws_iam_role_policy.admin]
   environment {
     variables = {
-      UPLOAD_BUCKET    = data.terraform_remote_state.storage.outputs.uploads_bucket_name
-      ADMIN_KEY_HASHES = jsonencode(var.admin_key_hashes)
+      UPLOAD_BUCKET        = data.terraform_remote_state.storage.outputs.uploads_bucket_name
+      ADMIN_KEY_HASHES     = jsonencode(var.admin_key_hashes)
+      REHEARSAL_SECRET_ARN = data.terraform_remote_state.bootstrap.outputs.rehearsal_secret_arn
+      FRONTEND_ORIGIN      = data.terraform_remote_state.hosting.outputs.frontend_origin
+      EVENT_PREFIX         = var.event_prefix
+      INVITE_TOKEN_HASH    = var.invite_token_hash
     }
   }
 }

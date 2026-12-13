@@ -50,15 +50,20 @@ def handler(event, context):
         route = event.get("routeKey")
         if route == "GET /config":
             return response(200, settings.public())
-        if route != "POST /uploads":
+        if route not in ("POST /uploads", "POST /invite/verify"):
             return response(404, {"error": {"code": "NOT_FOUND"}})
         authorize((event.get("headers") or {}).get("authorization", ""), settings.invite_hash)
         if not settings.uploads_open:
             raise RequestError(410, "COLLECTION_CLOSED", "The wedding collection is closed.")
+        if route == "POST /invite/verify":
+            return response(200, {"verified": True, "event": settings.prefix,
+                                  "uploadDeadline": settings.public()["uploadDeadline"]})
         files = parse_batch(event, settings.batch_size)
         return response(200, {"results": authorize_batch(files, settings)})
     except RequestError as error:
         return response(error.status, {"error": {"code": error.code, "message": str(error)}})
     except Exception as error:
         print(json.dumps({"failure": type(error).__name__, "requestId": getattr(context, "aws_request_id", None)}))
+        if event.get("routeKey") == "POST /invite/verify":
+            return response(503, {"error": {"code": "VERIFY_UNAVAILABLE"}})
         return response(500, {"error": {"code": "SIGNING_FAILED", "message": "Please try again."}})

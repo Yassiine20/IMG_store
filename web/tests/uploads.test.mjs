@@ -86,7 +86,7 @@ test('public settings refresh without rebuild, including 429 recovery', async t 
 });
 
 test('invitation survives reload and can be cleared', async () => {
-  const { readInvite, forgetInvite } = await load('invitation');
+  const { readInvite, rememberInvite, forgetInvite } = await load('invitation');
   const token = 'b'.repeat(43);
   globalThis.location = {hash:'#invite='+token, pathname:'/', search:''};
   globalThis.history = {replaceState() {location.hash='';}};
@@ -94,6 +94,8 @@ test('invitation survives reload and can be cleared', async () => {
   globalThis.sessionStorage = {getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v), removeItem:k=>store.delete(k)};
   assert.equal(readInvite(), token);
   assert.equal(location.hash, '');
+  assert.ok(!readInvite());
+  rememberInvite(token);
   assert.equal(readInvite(), token);
   forgetInvite();
   assert.ok(!readInvite());

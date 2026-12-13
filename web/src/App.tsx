@@ -17,7 +17,7 @@ function formatFileSize(bytes: number) {
 }
 
 export default function App() {
-  const { busy, message, config, share, progress, refresh, reset } = useUploads();
+  const { busy, ready, retry, message, config, share, progress, refresh, reset } = useUploads();
   const picker = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([]);
   const [pageState, setPageState] = useState<PageState>('review');
@@ -118,7 +118,7 @@ export default function App() {
                 ref={picker}
                 type="file"
                 accept={config?.acceptedContentTypes.join(',') ?? 'image/*,video/*'}
-                disabled={busy}
+                disabled={!ready}
                 multiple
                 hidden
                 aria-label="Choose photos and videos"
@@ -127,12 +127,12 @@ export default function App() {
                   event.target.value = '';
                 }}
               />
-              <button type="button" disabled={busy} onClick={() => picker.current?.click()}>
+              <button type="button" disabled={!ready} onClick={() => picker.current?.click()}>
                 Choose photos & videos <span aria-hidden="true">↗</span>
               </button>
               <span className="preview-note">{config && `Photos up to ${config.maxImageBytes / 1e6} MB · Videos up to ${config.maxVideoBytes / 1e6} MB`}</span>
             </div>
-            {message && <p role="status">{message} {!config && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</p>}
+            {message && <p role="status">{message} {retry && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</p>}
             {selectedFiles.length > 0 && pageState === 'review' && (
               <div className="selection">
                 <div className="selection-header">
@@ -174,10 +174,10 @@ export default function App() {
                     </article>
                   ))}
                 </div>
-                <button className="add-more-button" type="button" disabled={busy} onClick={() => picker.current?.click()}>
+                <button className="add-more-button" type="button" disabled={!ready} onClick={() => picker.current?.click()}>
                   + Add more memories
                 </button>
-                <button className="share-preview-button" type="button" disabled={busy || !!message} onClick={submit}>
+                <button className="share-preview-button" type="button" disabled={!ready} onClick={submit}>
                   {busy ? 'Sharing…' : uploaded === selectedFiles.length ? 'Finish' : uploaded ? 'Share remaining memories' : 'Share memories'} <span aria-hidden="true">↗</span>
                 </button>
               </div>
