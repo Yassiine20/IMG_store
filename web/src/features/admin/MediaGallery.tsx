@@ -50,7 +50,7 @@ export default function MediaGallery({ access, collection, logout }: {
     setPending(id);
     report('');
     try {
-      const { url } = await request<{ url: string }>(access, 'media/download?event=' + collection, controller.signal, id);
+      const { url } = await request<{ url: string }>(access, 'media/download?event=' + collection, controller.signal, { id });
       if (controller.signal.aborted) return;
       const link = document.createElement('a');
       link.href = url;

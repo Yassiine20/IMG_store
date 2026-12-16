@@ -29,10 +29,11 @@ resource "aws_lambda_function" "signer" {
   timeout          = 15
   filename         = data.archive_file.signer.output_path
   source_code_hash = data.archive_file.signer.output_base64sha256
-  depends_on       = [aws_iam_role_policy.signer]
+  depends_on       = [aws_dynamodb_table_item.initial, aws_iam_role_policy.signer]
 
   environment {
     variables = {
+      SETTINGS_TABLE         = aws_dynamodb_table.settings.name
       UPLOADS_ENABLED        = tostring(var.uploads_enabled)
       UPLOAD_BUCKET          = data.terraform_remote_state.storage.outputs.uploads_bucket_name
       EVENT_PREFIX           = var.event_prefix

@@ -134,3 +134,30 @@ run "fractional" {
   }
   expect_failures = [var.presign_ttl_seconds]
 }
+
+run "event_controls" {
+  command = plan
+  assert {
+    condition     = contains(local.admin_routes, "GET /admin/settings") && contains(local.admin_routes, "POST /admin/settings")
+    error_message = "Settings need authenticated admin read and write routes."
+  }
+  assert {
+    condition     = aws_lambda_function.admin.environment[0].variables["SETTINGS_TABLE"] == aws_dynamodb_table.settings.name && aws_lambda_function.signer.environment[0].variables["SETTINGS_TABLE"] == aws_dynamodb_table.settings.name
+    error_message = "The admin and upload services must agree on the settings table."
+  }
+  assert {
+    condition     = jsondecode(jsondecode(aws_dynamodb_table_item.initial["rehearsal"].item).settings.S).uploadDeadline == var.upload_deadline
+    error_message = "Initial settings must preserve the deployed deadline."
+  }
+}
+
+run "wedding_keeps_rehearsal" {
+  command = plan
+  variables {
+    event_prefix = "wedding"
+  }
+  assert {
+    condition     = length(aws_dynamodb_table_item.initial) == 2
+    error_message = "Activating wedding must retain the rehearsal settings."
+  }
+}

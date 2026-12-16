@@ -94,9 +94,16 @@ class AdminTests(unittest.TestCase):
     def test_stats_and_gallery(self):
         pages = [{"Contents": [{"Key": PREFIX + PHOTO, "Size": 10}], "NextContinuationToken": "second"},
                  {"Contents": [{"Key": PREFIX + VIDEO, "Size": 20}]}]
+        stamp = datetime.now(timezone.utc)
+        for page in pages:
+            page["Contents"][0].update(LastModified=stamp, ETag="tag")
         self.client.get_paginator.return_value.paginate.return_value = pages
         self.assertEqual(self.call("GET /admin/stats", event="wedding"),
-                         {"image": 1, "video": 1, "bytes": 30})
+                         {"image": 1, "video": 1, "bytes": 30, "latest": stamp.isoformat()})
+        self.client.head_object.return_value["Metadata"]["message"] = "SGk="
+        self.client.list_objects_v2.return_value = pages[0]
+        self.assertEqual(self.call("GET /admin/stats", event="wedding", count="notes"),
+                         {"notes": 1, "next": "second"})
         self.client.list_objects_v2.side_effect = pages
         result = self.call("GET /admin/media", event="wedding", type="video")
         self.assertEqual([item["id"] for item in result["items"]], [VIDEO])

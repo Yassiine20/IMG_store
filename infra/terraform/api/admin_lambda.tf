@@ -24,7 +24,7 @@ data "archive_file" "admin" {
   type        = "zip"
   output_path = "${path.module}/.terraform/admin.zip"
   dynamic "source" {
-    for_each = setunion(fileset("${path.module}/../../../api", "admin/*.py"), toset(["uploads/__init__.py", "uploads/validation.py"]))
+    for_each = setunion(fileset("${path.module}/../../../api", "admin/*.py"), toset(["uploads/__init__.py", "uploads/validation.py", "uploads/settings.py"]))
     content {
       filename = source.value
       content  = file("${path.module}/../../../api/${source.value}")
@@ -47,9 +47,11 @@ resource "aws_lambda_function" "admin" {
   timeout          = 25
   filename         = data.archive_file.admin.output_path
   source_code_hash = data.archive_file.admin.output_base64sha256
-  depends_on       = [aws_iam_role_policy.admin]
+  depends_on       = [aws_dynamodb_table_item.initial, aws_iam_role_policy.admin]
   environment {
     variables = {
+      SETTINGS_TABLE       = aws_dynamodb_table.settings.name
+      UPLOADS_ENABLED      = tostring(var.uploads_enabled)
       UPLOAD_BUCKET        = data.terraform_remote_state.storage.outputs.uploads_bucket_name
       ADMIN_KEY_HASHES     = jsonencode(var.admin_key_hashes)
       REHEARSAL_SECRET_ARN = data.terraform_remote_state.bootstrap.outputs.rehearsal_secret_arn

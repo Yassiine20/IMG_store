@@ -51,6 +51,12 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     let posted = false;
     let checks = 0;
     let closed = false;
+    const defaults = { opensAt:null, paused:false, countdown:true, photosOnly:false,
+      maxImageBytes:25000000, maxVideoBytes:500000000,
+      messages:{ welcome:'Welcome', scheduled:'Soon', closed:'The wedding collection is closed.',
+        paused:'Paused for now', thanks:'Thanks' } };
+    let controls = { ...defaults, uploadDeadline:'2099-01-01T00:00:00Z' };
+    let revision = 0;
     let rejectBatch = false;
     page.on('pageerror', error => console.error(error.message));
     server.removeAllListeners('request');
@@ -68,7 +74,17 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         if (request.headers.authorization !== 'Bearer ' + 'a'.repeat(43)) return reply({status:401});
         if (path.endsWith('/me')) return reply({json:{alias:'organizer'}});
         if (path.endsWith('/invitation')) return reply({json:{event:'rehearsal',url:invitation}});
-        if (path.endsWith('/stats')) return reply({json:{image:1, video:1, bytes:100}});
+        if (path.endsWith('/settings')) {
+          if (request.method === 'POST') {
+            const data = JSON.parse(body.toString());
+            assert.equal(data.revision, revision++);
+            assert.equal(data.event, 'rehearsal');
+            controls = data.values;
+          }
+          return reply({json:{event:'rehearsal', defaults, values:controls, revision, serverTime:new Date().toISOString()}});
+        }
+        if (path.endsWith('/stats')) return reply({json:url.searchParams.has('count') ?
+          {notes:1,next:null} : {image:1, video:1, bytes:100, latest:'2026-12-13T12:00:00Z'}});
         if (path.endsWith('/download')) return reply({json:{url:origin+'/original'}});
         const video = url.searchParams.get('type') === 'video' || url.searchParams.get('cursor');
         return reply({json:{items:[{id:'fixture', kind:video?'video':'image',
@@ -85,13 +101,14 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         assert.equal(request.method, 'POST');
         checks++;
         if (request.headers.authorization !== 'Bearer ' + token) return reply({status:401});
-        if (closed) return reply({status:410});
+        if (closed || controls.paused) return reply({status:410});
         return reply({json:{verified:true,event:'rehearsal',uploadDeadline:'2099-01-01T00:00:00Z'}});
       }
       if (path === '/api/config') return reply({json:{
-        maxImageBytes:25000000, maxVideoBytes:500000000, maxBatchSize:5,
-        maxConcurrentUploads:2, presignTtlSeconds:900, uploadsOpen:true,
-        uploadDeadline:'2099-01-01T00:00:00Z', acceptedContentTypes:['video/mp4'],
+        ...controls, maxBatchSize:5, serverTime:new Date().toISOString(),
+        status:closed?'closed':controls.paused?'paused':'open',
+        maxConcurrentUploads:2, presignTtlSeconds:900, uploadsOpen:!closed && !controls.paused,
+        acceptedContentTypes:controls.photosOnly?['image/jpeg']:['video/mp4'],
       }});
       if (path === '/api/uploads') {
         if (rejectBatch) return reply({status:401});
@@ -142,6 +159,14 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.fill('#guest-note', '💛'.repeat(201));
     assert.ok(await share.isDisabled());
     await page.fill('#guest-note', message);
+    controls.paused = true;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.getByText(/Paused for now/).waitFor();
+    assert.ok(await share.isDisabled());
+    controls.paused = false;
+    await page.getByText('Retry').click();
+    await page.getByText(/Paused for now/).waitFor({state:'hidden'});
+    assert.equal(await page.inputValue('#guest-note'), message);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await share.click();
     await page.getByText(/invitation is invalid/).waitFor();
@@ -167,6 +192,33 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.getByText('Check your organizer key.').waitFor();
     await login('a'.repeat(43));
     await page.getByText('rehearsal.jpg').waitFor();
+    await page.getByText('Settings', {exact:true}).click();
+    await page.getByText('Album settings').waitFor();
+    await page.getByLabel('Opening time').fill('2099-02-01T12:00');
+    await page.getByText('Opening must come before closing.').waitFor();
+    assert.ok(await page.getByText('Save changes').isDisabled());
+    await page.getByText('Cancel', {exact:true}).click();
+    await page.getByLabel('Welcome message').fill('أهلاً وسهلاً 💛');
+    await page.getByLabel('Photos only').check();
+    await page.getByLabel('Photo limit (MB)').fill('12');
+    await page.getByText('Save changes').click();
+    await page.getByText('Settings saved.').waitFor();
+    assert.equal(controls.maxImageBytes, 12000000);
+    assert.equal(controls.photosOnly, true);
+    assert.equal(await page.getByLabel('Closing deadline').inputValue().then(x => x.slice(0,16)), '2099-01-01T01:00');
+    assert.equal(controls.messages.welcome, 'أهلاً وسهلاً 💛');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByText('Pause uploads').click();
+    await page.getByText('Resume uploads').click();
+    await page.getByText('Pause uploads').waitFor();
+    await page.getByText('+24 hours').click();
+    await page.getByText(/2099-01-02/).waitFor();
+    assert.equal(controls.paused, false);
+    await page.getByLabel('Photos only').uncheck();
+    await page.getByText('Save changes').click();
+    await page.getByText('Settings saved.').waitFor();
+    await page.getByText('Gallery', {exact:true}).click();
     await page.selectOption('select', 'wedding');
     await page.getByText('wedding.jpg').waitFor();
     await page.getByText(senderName).waitFor();

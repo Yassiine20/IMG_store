@@ -34,6 +34,8 @@ def authorize_batch(files, settings, name, message):
                     raise RequestError(400, "DUPLICATE_ID", "Duplicate upload ID.")
                 seen.add(uid)
             upload = parse_upload(item, settings.image_limit, settings.video_limit)
+            if settings.photos_only and upload.mime.startswith("video/"):
+                raise RequestError(415, "PHOTOS_ONLY", "Only photos are accepted right now.")
             form = sign_upload(client(settings.region), upload, settings.bucket,
                                settings.prefix, settings.deadline, settings.ttl, name, message)
         except RequestError as error:

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react';
+import { localTime } from '../schedule';
 import { Failure, verifyInvite } from '../uploads/api';
 import { request, Unauthorized } from './api';
 
@@ -31,7 +32,7 @@ export default function Invitation({ access, logout }: { access: string; logout:
     }).catch(reason => {
       if (controller.signal.aborted) return;
       if (reason instanceof Unauthorized) return logout();
-      if (reason instanceof Failure && reason.status === 410) setError('Rehearsal uploads are closed. Check the collection deadline.');
+      if (reason instanceof Failure && reason.status === 410) setError('Rehearsal uploads are unavailable. Check the schedule in Settings.');
       else setError('Could not verify the rehearsal invitation. Check the secret, active event and guest API.');
     });
     return () => controller.abort();
@@ -70,7 +71,7 @@ export default function Invitation({ access, logout }: { access: string; logout:
       <p>Scan to share your photos and videos</p>
       <QRCodeSVG ref={svg} value={invite.url} level="M" size={2048} marginSize={4} title="Rehearsal invitation QR code" />
       <div hidden><QRCodeCanvas ref={png} value={invite.url} level="M" size={1024} marginSize={4} /></div>
-      <p>Verified · Uploads close {invite.deadline.toLocaleString()}</p>
+      <p>Verified · Uploads close {localTime(invite.deadline.toISOString()).replace('T', ' ')} (Tunisia)</p>
       <div className="album-tools">
         <button className="primary" onClick={() => download('png')}>Download PNG</button>
         <button onClick={() => download('svg')}>Download SVG</button>

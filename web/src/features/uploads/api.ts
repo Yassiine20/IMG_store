@@ -57,6 +57,7 @@ export async function settings(): Promise<Settings> {
       !Array.isArray(config.acceptedContentTypes) || !config.acceptedContentTypes.every(t => typeof t === 'string')) {
     throw new Failure('Album settings unavailable.');
   }
+  config.clockOffset = (Date.parse(config.serverTime) || Date.now()) - Date.now();
   return config;
 }
 

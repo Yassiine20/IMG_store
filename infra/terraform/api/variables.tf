@@ -27,8 +27,8 @@ variable "max_image_bytes" {
   type    = number
   default = 25000000
   validation {
-    condition     = var.max_image_bytes == floor(var.max_image_bytes) && var.max_image_bytes >= 1 && var.max_image_bytes <= 100000000
-    error_message = "Use an integer from 1 through 100000000 bytes."
+    condition     = var.max_image_bytes == floor(var.max_image_bytes) && var.max_image_bytes >= 1000000 && var.max_image_bytes <= 100000000
+    error_message = "Use an integer from 1000000 through 100000000 bytes."
   }
 }
 
@@ -36,8 +36,8 @@ variable "max_video_bytes" {
   type    = number
   default = 500000000
   validation {
-    condition     = var.max_video_bytes == floor(var.max_video_bytes) && var.max_video_bytes >= 1 && var.max_video_bytes <= 1000000000
-    error_message = "Use an integer from 1 through 1000000000 bytes."
+    condition     = var.max_video_bytes == floor(var.max_video_bytes) && var.max_video_bytes >= 1000000 && var.max_video_bytes <= 1000000000
+    error_message = "Use an integer from 1000000 through 1000000000 bytes."
   }
 }
 

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { request, size, Unauthorized, type Collection, type Stats } from './api';
+import { request, Unauthorized, type Collection } from './api';
 import MediaGallery from './MediaGallery';
 import Invitation from './Invitation';
+import SettingsPanel from './SettingsPanel';
+import LiveStats from './LiveStats';
 import './admin.css';
 
 type Session = { key: string; alias: string };
@@ -74,36 +76,22 @@ export default function AdminApp() {
 }
 
 function Dashboard({ access, logout }: { access: string; logout: () => void }) {
-  const [invitation, show] = useState(false);
+  const [tab, show] = useState('Gallery');
   return <main>
     <nav className="album-tools" aria-label="Organizer tools">
-      <button aria-pressed={!invitation} onClick={() => show(false)}>Gallery</button>
-      <button aria-pressed={invitation} onClick={() => show(true)}>Invitation</button>
+      {['Gallery', 'Invitation', 'Settings'].map(label =>
+        <button key={label} aria-pressed={tab === label} onClick={() => show(label)}>{label}</button>)}
     </nav>
-    {invitation ? <Invitation access={access} logout={logout} /> : <Gallery access={access} logout={logout} />}
+    {tab === 'Invitation' ? <Invitation access={access} logout={logout} /> :
+      tab === 'Settings' ? <SettingsPanel access={access} logout={logout} /> :
+      <Gallery access={access} logout={logout} />}
   </main>;
 }
 
 function Gallery({ access, logout }: { access: string; logout: () => void }) {
   const [collection, select] = useState<Collection>('rehearsal');
   const [refresh, reload] = useState(0);
-  const [stats, setStats] = useState<Stats>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    request<Stats>(access, 'stats?event=' + collection, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setStats(result); })
-      .catch(reason => {
-        if (controller.signal.aborted) return;
-        if (reason instanceof Unauthorized) logout();
-        else setError(true);
-      });
-    return () => controller.abort();
-  }, [collection, refresh, access, logout]);
-
   function reset(event: Collection) {
-    setStats(undefined);
-    setError(false);
     select(event);
     reload(value => value + 1);
   }
@@ -116,12 +104,7 @@ function Gallery({ access, logout }: { access: string; logout: () => void }) {
       </select>
       <button onClick={() => reset(collection)}>Refresh</button>
     </div>
-    <dl>
-      <div><dt>Photos</dt><dd>{stats?.image ?? '—'}</dd></div>
-      <div><dt>Videos</dt><dd>{stats?.video ?? '—'}</dd></div>
-      <div><dt>Current storage</dt><dd>{stats ? size(stats.bytes) : '—'}</dd></div>
-    </dl>
-    {error && <p role="alert">Statistics unavailable. Refresh to try again.</p>}
+    <LiveStats key={refresh} collection={collection} access={access} logout={logout} />
     <MediaGallery key={refresh} access={access} collection={collection} logout={logout} />
   </section>;
 }

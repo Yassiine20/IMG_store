@@ -89,7 +89,8 @@ class HandlerTests(unittest.TestCase):
         settings = json.loads(result["body"])
         self.assertEqual(set(settings), {"maxImageBytes", "maxVideoBytes", "maxBatchSize",
                          "maxConcurrentUploads", "uploadsOpen", "uploadDeadline",
-                         "acceptedContentTypes", "presignTtlSeconds"})
+                         "acceptedContentTypes", "presignTtlSeconds", "serverTime", "status",
+                         "opensAt", "paused", "photosOnly", "countdown", "messages"})
         self.assertTrue(settings["uploadsOpen"])
         self.assertEqual(settings["maxVideoBytes"], 500000000)
         self.assertNotIn(ENV["INVITE_TOKEN_HASH"], result["body"])

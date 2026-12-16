@@ -1,5 +1,6 @@
 import base64
 import re
+from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
@@ -18,14 +19,44 @@ def kind(name):
 
 
 def stats(client, bucket, prefix):
-    counts = {"image": 0, "video": 0, "bytes": 0}
+    counts = {"image": 0, "video": 0, "bytes": 0, "latest": None}
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
         for obj in page.get("Contents", []):
             category = kind(obj["Key"][len(prefix):])
             if category:
                 counts[category] += 1
+                modified = obj["LastModified"].isoformat()
+                if not counts["latest"] or modified > counts["latest"]:
+                    counts["latest"] = modified
             counts["bytes"] += obj["Size"]
     return counts
+
+
+@lru_cache(maxsize=20000)
+def has_note(client, bucket, key, modified, etag):
+    # A warm worker only needs HEAD for new or changed originals.
+    try:
+        metadata = client.head_object(Bucket=bucket, Key=key).get("Metadata", {})
+        return bool(guest_text(metadata, "message"))
+    except ClientError as error:
+        if error.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            return False
+        raise
+
+
+def notes(client, bucket, prefix, cursor):
+    # Bound each request even on a cold worker with a large collection.
+    args = dict(Bucket=bucket, Prefix=prefix, MaxKeys=120)
+    if cursor:
+        if len(cursor) > 4096:
+            raise ValueError()
+        args["ContinuationToken"] = cursor
+    page = client.list_objects_v2(**args)
+    def check(obj):
+        return has_note(client, bucket, obj["Key"], obj["LastModified"], obj["ETag"])
+    files = [obj for obj in page.get("Contents", []) if kind(obj["Key"][len(prefix):])]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return {"notes": sum(pool.map(check, files)), "next": page.get("NextContinuationToken")}
 
 
 def guest_text(metadata, key):

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { remaining } from './features/schedule';
+import type { Settings } from './features/uploads/types';
 import { guestError } from './features/uploads/validation';
 import { useUploads } from './features/uploads/useUploads';
 
@@ -15,6 +17,18 @@ function formatFileSize(bytes: number) {
   if (bytes < 1_000) return `${bytes} B`;
   if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+function Countdown({ config }: { config: Settings }) {
+  const [time, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const opens = config.status === 'scheduled';
+  const target = opens ? config.opensAt : config.uploadDeadline;
+  if (!target || (!opens && config.status !== 'open')) return null;
+  return <p className="countdown">{opens ? 'Opens in' : 'Closes in'} <strong>{remaining(target, time + config.clockOffset)}</strong></p>;
 }
 
 export default function App() {
@@ -116,11 +130,12 @@ export default function App() {
           </div>
           <div className="share-panel">
             <h2 id="share-heading">Your moments belong here.</h2>
-            <p>A little glimpse of the day, a memory we’ll keep forever.</p>
+            <p className="guest-copy" dir="auto">{config?.messages?.welcome ?? 'A little glimpse of the day, a memory we’ll keep forever.'}</p>
+            {config?.countdown && pageState !== 'thanks' && <Countdown config={config} />}
             <div className="file-picker" hidden={pageState === 'thanks'}>
               <span className="plus" aria-hidden="true">+</span>
               <h3>Bring your memories together</h3>
-              <p>Choose your favourite photos and videos.</p>
+              <p>Choose your favourite {config?.photosOnly ? 'photos' : 'photos and videos'}.</p>
               <input
                 ref={picker}
                 type="file"
@@ -128,18 +143,18 @@ export default function App() {
                 disabled={!ready}
                 multiple
                 hidden
-                aria-label="Choose photos and videos"
+                aria-label={config?.photosOnly ? 'Choose photos' : 'Choose photos and videos'}
                 onChange={event => {
                   addFiles(Array.from(event.target.files ?? []));
                   event.target.value = '';
                 }}
               />
               <button type="button" disabled={!ready} onClick={() => picker.current?.click()}>
-                Choose photos & videos <span aria-hidden="true">↗</span>
+                {config?.photosOnly ? 'Choose photos' : 'Choose photos & videos'} <span aria-hidden="true">↗</span>
               </button>
-              <span className="preview-note">{config && `Photos up to ${config.maxImageBytes / 1e6} MB · Videos up to ${config.maxVideoBytes / 1e6} MB`}</span>
+              <span className="preview-note">{config && `Photos up to ${config.maxImageBytes / 1e6} MB`}{config && !config.photosOnly && ` · Videos up to ${config.maxVideoBytes / 1e6} MB`}</span>
             </div>
-            {message && <p role="status">{message} {retry && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</p>}
+            {message && <p role="status" className="guest-copy" dir="auto">{message} {retry && <button className="text-button" onClick={() => void refresh()}>Retry</button>}</p>}
             {selectedFiles.length > 0 && pageState === 'review' && (
               <div className="selection">
                 <div className="selection-header">
@@ -206,7 +221,7 @@ export default function App() {
                 <span className="thanks-mark" aria-hidden="true">♡</span>
                 <p className="eyebrow">A little note from Houssem &amp; Narjess</p>
                 <h3 id="thanks-heading">Thank you for sharing<br /><em>these memories.</em></h3>
-                <p className="thanks-copy">Every photo, every little moment, helps us remember the day through your eyes.</p>
+                <p className="thanks-copy guest-copy" dir="auto">{config?.messages?.thanks ?? 'Every photo, every little moment, helps us remember the day through your eyes.'}</p>
                 <div className="thanks-actions">
                   <button className="text-button" type="button" onClick={() => { setPageState('review'); picker.current?.click(); }}>
                     Choose more memories

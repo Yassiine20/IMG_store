@@ -1,10 +1,12 @@
-export type Settings = {
-  maxImageBytes: number;
-  maxVideoBytes: number;
+import type { Controls, EventStatus } from '../schedule';
+
+export type Settings = Controls & {
+  status: EventStatus;
+  serverTime: string;
+  clockOffset: number;
   maxBatchSize: number;
   maxConcurrentUploads: number;
   presignTtlSeconds: number;
-  uploadDeadline: string;
   uploadsOpen: boolean;
   acceptedContentTypes: string[];
 };

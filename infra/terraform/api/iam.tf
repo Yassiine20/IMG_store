@@ -23,6 +23,13 @@ resource "aws_iam_role_policy" "signer" {
       Resource = "${data.terraform_remote_state.storage.outputs.uploads_bucket_arn}/originals/${var.event_prefix}/*"
       }, {
       Effect   = "Allow"
+      Action   = ["dynamodb:GetItem"]
+      Resource = aws_dynamodb_table.settings.arn
+      Condition = {
+        "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = [var.event_prefix] }
+      }
+      }, {
+      Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = "${aws_cloudwatch_log_group.signer.arn}:*"
     }]

@@ -40,6 +40,13 @@ resource "aws_iam_role_policy" "admin" {
       Condition = { StringEquals = { "secretsmanager:VersionStage" = "AWSCURRENT" } }
       }, {
       Effect   = "Allow"
+      Action   = ["dynamodb:GetItem", "dynamodb:PutItem"]
+      Resource = aws_dynamodb_table.settings.arn
+      Condition = {
+        "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = [var.event_prefix] }
+      }
+      }, {
+      Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = "${aws_cloudwatch_log_group.admin.arn}:*"
     }])

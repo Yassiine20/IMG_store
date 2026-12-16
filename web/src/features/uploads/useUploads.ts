@@ -27,19 +27,29 @@ export function useUploads() {
     if (error instanceof Failure && error.status === 401) {
       forgetInvite();
       token.current = null;
+      setConfig(undefined);
       setState('invalid');
     } else {
       setState(error instanceof Failure && error.status === 410 ? 'closed' : 'unavailable');
     }
   }
 
-  async function refresh() {
+  async function refresh(background = false) {
     const id = ++attempt.current;
     const invitation = token.current;
     if (!invitation) return;
-    setState('checking');
+    if (!background) setState('checking');
     try {
-      const [, current] = await Promise.all([verifyInvite(invitation), settings()]);
+      const current = await settings();
+      if (id !== attempt.current) return;
+      if (!background || !config || current.uploadsOpen !== config.uploadsOpen || state !== 'ready') {
+        try {
+          await verifyInvite(invitation);
+        } catch (error) {
+          if (!(error instanceof Failure && error.status === 410)) throw error;
+          current.uploadsOpen = false;
+        }
+      }
       if (id !== attempt.current) return;
       rememberInvite(invitation);
       setConfig(current);
@@ -68,6 +78,24 @@ export function useUploads() {
     return () => window.removeEventListener('hashchange', changed);
   }, []);
 
+  useEffect(() => {
+    if (!token.current || busy || state === 'checking') return;
+    function poll() {
+      if (!document.hidden && !lock.current) void refresh(true);
+    }
+    const timer = window.setInterval(poll, 30000);
+    document.addEventListener('visibilitychange', poll);
+    const boundary = config?.status === 'scheduled' ? config.opensAt :
+      config?.status === 'open' ? config.uploadDeadline : undefined;
+    const delay = boundary && config ? Date.parse(boundary) - Date.now() - config.clockOffset : 0;
+    const edge = delay > 0 && delay <= 30000 ? window.setTimeout(poll, delay + 100) : undefined;
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(edge);
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [config, busy, state]);
+
   async function share(items: Item[], guest: Guest) {
     if (lock.current || !token.current || state !== 'ready') return false;
     const invitation = token.current;
@@ -88,7 +116,10 @@ export function useUploads() {
       });
       return done.size === remaining.length;
     } catch (error) {
-      if (invitation === token.current) failed(error);
+      if (invitation === token.current) {
+        if (error instanceof Failure && error.status === 410) await refresh();
+        else failed(error);
+      }
       return false;
     } finally {
       lock.current = false;
@@ -96,7 +127,8 @@ export function useUploads() {
     }
   }
 
-  return { busy, ready: !busy && state === 'ready', message: messages[state],
+  return { busy, ready: !busy && state === 'ready', message: state === 'closed' && config?.status && config.status !== 'open'
+      ? config.messages[config.status] : messages[state],
     retry: state === 'unavailable' || state === 'closed',
     progress, config, share, refresh, reset: () => setProgress({}) };
 }

@@ -111,3 +111,11 @@ test('guest limits count Unicode code points and encoded metadata bytes', async 
   assert.ok(guestError(name, message, [{file: {name: 'é'.repeat(125) + '.jpg'}}]));
   assert.equal(guestError('آية', 'Félicitations!\nمبروك 💛', items(1)), undefined);
 });
+
+test('Tunisia timestamps and countdown boundaries', async () => {
+  const {localTime, utcTime, remaining} = await server.ssrLoadModule('/web/src/features/schedule.ts');
+  assert.equal(localTime('2027-02-03T23:15:00Z'), '2027-02-04T00:15:00');
+  assert.equal(utcTime('2027-06-04T00:15'), '2027-06-03T23:15:00.000Z');
+  assert.equal(remaining('1970-01-02T00:01:00Z', 0), '1d 00:01:00');
+  assert.equal(remaining('1970-01-01T00:00:00Z', 1000), '00:00:00');
+});
