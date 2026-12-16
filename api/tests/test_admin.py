@@ -86,6 +86,26 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)["statusCode"], 401)
         self.storage.assert_not_called()
 
+    def test_verified_scope_claim_and_numeric_expiry(self):
+        ctx = context(ORGANIZERS[0])
+        jwt = ctx["authorizer"]["jwt"]
+        del jwt["scopes"]
+        event = {"routeKey": "GET /admin/me", "requestContext": ctx}
+        jwt["claims"].update(scope="openid album/admin email", exp="4.1024448E9")
+        self.assertEqual(handler(event, None)["statusCode"], 200)
+        jwt["scopes"] = None
+        self.assertEqual(handler(event, None)["statusCode"], 200)
+        for bad in ("NaN", "Infinity", "1.0e2"):
+            jwt["claims"]["exp"] = bad
+            self.assertEqual(handler(event, None)["statusCode"], 401)
+        jwt["claims"]["exp"] = "4102444800"
+        for bad in ("openid album/admin-extra", "openid", "", ["album/admin"]):
+            jwt["claims"]["scope"] = bad
+            self.assertEqual(handler(event, None)["statusCode"], 401)
+        jwt["scopes"] = ["album/admin"]
+        jwt["claims"]["scope"] = "openid"
+        self.assertEqual(handler(event, None)["statusCode"], 401)
+
     def test_login_metadata_only(self):
         data = self.call("GET /auth/config", key=None)
         self.assertEqual(data, {"issuer": AUTH_ENV["ORGANIZER_ISSUER"], "clientId": "fixtureclient",

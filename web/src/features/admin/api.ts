@@ -10,6 +10,7 @@ export type Page = { items: Original[]; next: string | null };
 export type Stats = { image: number; video: number; bytes: number; latest: string | null };
 
 export class Unauthorized extends Error {}
+export class SignInError extends Error {}
 export class InvitationConflict extends Error {}
 
 export async function request<T>(access: Access, path: string, signal?: AbortSignal, body?: object): Promise<T> {
@@ -24,6 +25,15 @@ export async function request<T>(access: Access, path: string, signal?: AbortSig
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (path === 'me' && !response.ok) {
+    const detail = await response.json().catch(() => null);
+    if (detail?.code === 'ORGANIZER_CONTEXT_REJECTED')
+      throw new SignInError('The album could not verify your organizer permissions. (ADMIN-CLAIMS)');
+    if (response.status === 401) throw new SignInError('The API rejected your sign-in token. (ADMIN-401)');
+    if (response.status === 403) throw new SignInError('This session lacks permission to open the album. (ADMIN-403)');
+    if (response.status === 429) throw new SignInError('Please wait a minute before signing in again. (ADMIN-429)');
+    throw new SignInError('The album could not confirm your account. (ADMIN-' + response.status + ')');
+  }
   if (response.status === 401 || response.status === 403) throw new Unauthorized('Sign in again.');
   if (response.status === 409 && path === 'invitation') {
     const detail = await response.json().catch(() => null);

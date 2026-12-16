@@ -1,5 +1,5 @@
 import { InMemoryWebStorage, UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
-import { request, Unauthorized } from './api';
+import { request, SignInError, Unauthorized } from './api';
 
 const redirect = location.origin + '/admin';
 const idleLimit = 30 * 60 * 1000;
@@ -40,8 +40,24 @@ export async function signIn() {
 }
 
 async function finish(url: string) {
-  const { manager, origin } = await provider();
-  let user = await manager.signinRedirectCallback(url);
+  const { manager, origin } = await provider().catch(() => {
+    throw new SignInError('Could not load the sign-in configuration. (LOGIN-CONFIG)');
+  });
+  let user: User;
+  try {
+    user = await manager.signinRedirectCallback(url);
+  } catch (error) {
+    // Classify locally. Raw OAuth errors may contain sensitive callback data.
+    if (error instanceof Error && /No matching state|No state in response|State does not match/.test(error.message))
+      throw new SignInError('Start from “Sign in securely” in this tab. Enrollment links only set up your account. (LOGIN-STATE)');
+    if (error instanceof Error && error.message.includes('nonce'))
+      throw new SignInError('The sign-in response did not match your session. Please start again. (LOGIN-NONCE)');
+    if (error instanceof TypeError || error instanceof DOMException)
+      throw new SignInError('Your browser could not reach the sign-in service. (LOGIN-NETWORK)');
+    if (error && typeof error === 'object' && 'error' in error && error.error === 'invalid_grant')
+      throw new SignInError('This sign-in code expired or was already used. Please sign in again. (LOGIN-CODE)');
+    throw new SignInError('Cognito could not complete the sign-in exchange. (LOGIN-EXCHANGE)');
+  }
   let until = Date.now() + idleLimit;
   let renewal: Promise<User | null> | undefined;
   let ended = false;
@@ -86,11 +102,14 @@ async function finish(url: string) {
   // The API authorizer validates the access token before any organizer UI is mounted.
   try {
     const { alias } = await request<{alias: string}>(access, 'me');
-    if (!alias || alias !== user.profile.sub) throw new Unauthorized();
+    if (!alias || alias !== user.profile.sub)
+      throw new SignInError('The account returned by the album did not match your sign-in. (ADMIN-IDENTITY)');
     return { access, activity, active, end, label: user.profile.email || 'Organizer' };
   } catch (error) {
     await manager.removeUser();
-    throw error;
+    if (error instanceof SignInError) throw error;
+    if (error instanceof Unauthorized) throw new SignInError('Your sign-in session expired. (LOGIN-EXPIRED)');
+    throw new SignInError('Could not reach the album to confirm your account. (ADMIN-NETWORK)');
   }
 }
 

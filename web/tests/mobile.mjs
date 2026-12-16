@@ -106,6 +106,7 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     let checks = 0;
     let closed = false;
     let mismatch = false;
+    let rejectIdentity = false;
     const defaults = { opensAt:null, paused:false, countdown:true, photosOnly:false,
       maxImageBytes:25000000, maxVideoBytes:500000000,
       messages:{ welcome:'Welcome', scheduled:'Soon', closed:'The wedding collection is closed.',
@@ -128,6 +129,8 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       if (path === '/api/auth/config') return reply({json:provider});
       if (path.startsWith('/api/admin/')) {
         if (!accessToken || request.headers.authorization !== 'Bearer ' + accessToken) return reply({status:401});
+        if (path.endsWith('/me') && rejectIdentity)
+          return reply({status:401,json:{code:'ORGANIZER_CONTEXT_REJECTED',error:'private-fixture-error'}});
         if (path.endsWith('/me')) return reply({json:{alias:'organizer'}});
         if (path.endsWith('/invitation') && mismatch) return reply({status:409,json:{error:'Invitation does not match the rehearsal'}});
         if (path.endsWith('/invitation')) return reply({json:{event:'rehearsal',url:invitation}});
@@ -241,12 +244,17 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     assert.equal(submitted.message, message);
     assert.equal(await page.locator('a[href="/admin"]').count(), 0);
     await page.goto(origin + '/admin?code=untrusted&state=unknown');
-    await page.getByText(/Sign-in was not completed/).waitFor();
+    await page.getByText(/LOGIN-STATE/).waitFor();
     assert.equal(exchanges, 0);
     assert.equal(page.url(),origin+'/admin');
     assert.equal(await page.locator('input[type=password]').count(),0);
+    rejectIdentity = true;
+    await page.getByText('Sign in securely', {exact:true}).click();
+    await page.getByText(/ADMIN-CLAIMS/).waitFor();
+    assert.doesNotMatch(await page.locator('body').innerText(), /private-fixture-error|access-fixture|refresh-fixture/);
+    rejectIdentity = false;
     const login = async () => {
-      await page.getByText('Sign in securely').click();
+      await page.getByText('Sign in securely', {exact:true}).click();
       await page.getByText('rehearsal.jpg').waitFor();
       assert.equal(page.url(),origin+'/admin');
       const storage = await page.evaluate(() => JSON.stringify([sessionStorage,localStorage]));
@@ -300,7 +308,7 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.getByText('Page 1').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.clock.fastForward(1801000);
-    await page.getByText('Sign in securely').waitFor();
+    await page.getByText('Sign in securely', {exact:true}).waitFor();
     assert.equal(revocations,1);
     await login();
     mismatch = true;
@@ -315,7 +323,7 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     assert.equal(await decodeExport(page, 'svg'), invitation);
     await page.getByText('Gallery', {exact:true}).click();
     await page.getByText('Sign out').click();
-    await page.getByText('Sign in securely').waitFor();
+    await page.getByText('Sign in securely', {exact:true}).waitFor();
     assert.equal(revocations,2);
     posted = false;
     await page.goto(decoded);

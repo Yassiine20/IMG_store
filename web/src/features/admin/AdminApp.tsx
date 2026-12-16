@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Access, Collection } from './api';
+import { SignInError, type Access, type Collection } from './api';
 import { signIn, takeCallback, type Session } from './auth';
 import MediaGallery from './MediaGallery';
 import Invitation from './Invitation';
@@ -16,8 +16,8 @@ export default function AdminApp() {
     const callback = takeCallback();
     if (!callback) return;
     setBusy(true);
-    callback.then(setSession).catch(() => {
-      setMessage('Sign-in was not completed. Please try again.');
+    callback.then(setSession).catch(error => {
+      setMessage(error instanceof SignInError ? error.message : 'Sign-in was not completed. Please try again.');
     }).finally(() => setBusy(false));
   }, []);
 

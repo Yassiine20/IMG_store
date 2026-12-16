@@ -31,7 +31,7 @@ def handler(event, context):
             return response(200, login_config())
         subject = authenticate(event)
         if not subject:
-            return response(401, {"error": "Unauthorized"})
+            return response(401, {"error": "Unauthorized", "code": "ORGANIZER_CONTEXT_REJECTED"})
         if route == "GET /admin/me":
             result = {"alias": subject}
             collection = None
