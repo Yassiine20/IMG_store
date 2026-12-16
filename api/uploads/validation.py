@@ -82,4 +82,14 @@ def parse_batch(event, maximum):
     files = data.get("files") if isinstance(data, dict) else None
     if not isinstance(files, list) or not 1 <= len(files) <= maximum:
         raise RequestError(400, "INVALID_BATCH", f"Send between 1 and {maximum} files.")
-    return files
+    name = data.get("senderName")
+    message = data.get("message", "")
+    if (not isinstance(name, str) or not name.strip() or len(name.strip()) > 80
+            or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", name)):
+        raise RequestError(400, "INVALID_SENDER", "Enter a name of up to 80 characters.")
+    if not isinstance(message, str):
+        raise RequestError(400, "INVALID_MESSAGE", "Enter a text message.")
+    message = message.replace("\r\n", "\n").replace("\r", "\n")
+    if len(message.strip()) > 200 or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", message):
+        raise RequestError(400, "INVALID_MESSAGE", "Use up to 200 characters for your message.")
+    return files, name.strip(), message.strip()

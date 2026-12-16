@@ -100,3 +100,14 @@ test('invitation survives reload and can be cleared', async () => {
   forgetInvite();
   assert.ok(!readInvite());
 });
+
+test('guest limits count Unicode code points and encoded metadata bytes', async () => {
+  const { guestError } = await load('validation');
+  const name = '💛'.repeat(80);
+  const message = '💛'.repeat(200);
+  assert.equal(guestError(name, message, items(2)), undefined);
+  assert.ok(guestError(name + 'a', message, items(1)));
+  assert.ok(guestError(name, message + 'a', items(1)));
+  assert.ok(guestError(name, message, [{file: {name: 'é'.repeat(125) + '.jpg'}}]));
+  assert.equal(guestError('آية', 'Félicitations!\nمبروك 💛', items(1)), undefined);
+});

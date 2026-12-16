@@ -75,6 +75,8 @@ export default function MediaGallery({ access, collection, logout }: {
     <div className="originals">{page?.items.map(item => <article key={item.id}>
       <div className="original-preview"><Preview item={item} /></div>
       <h3 title={item.name}>{item.name}</h3>
+      <p className="guest-name">{item.senderName ? <>Shared by <bdi>{item.senderName}</bdi></> : 'Unknown sender'}</p>
+      {item.message && <blockquote dir="auto">{item.message}</blockquote>}
       <p>{new Date(item.modified).toLocaleDateString()} · {size(item.bytes)}</p>
       <button disabled={!!pending} onClick={() => download(item.id)}>
         {pending === item.id ? 'Preparing…' : 'Download original'}

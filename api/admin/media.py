@@ -1,3 +1,4 @@
+import base64
 import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
@@ -27,15 +28,24 @@ def stats(client, bucket, prefix):
     return counts
 
 
+def guest_text(metadata, key):
+    try:
+        return base64.b64decode(metadata.get(key, ""), validate=True).decode() or None
+    except (ValueError, TypeError):
+        return None
+
+
 def describe(client, bucket, prefix, name, download=False):
     category = kind(name)
     if not category:
         raise ValueError()
     params = {"Bucket": bucket, "Key": prefix + name}
     head = client.head_object(**params)
-    original = unquote(head.get("Metadata", {}).get("original-filename", "")) or name
+    metadata = head.get("Metadata", {})
+    original = unquote(metadata.get("original-filename", "")) or name
     filename = re.sub(r"[/\\\x00-\x1f\x7f]", "_", original)[:255]
     item = dict(id=name, name=filename, kind=category, bytes=head["ContentLength"],
+                senderName=guest_text(metadata, "sender-name"), message=guest_text(metadata, "message"),
                 modified=head["LastModified"].isoformat())
     mime = EXTENSIONS[name.split(".")[1]]
     if download or mime not in ("image/heic", "image/heif"):

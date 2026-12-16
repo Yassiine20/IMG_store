@@ -45,6 +45,9 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     const page = await browser.newPage(devices[device]);
     page.setDefaultTimeout(20000);
     await page.route('https://**/*', route => route.abort());
+    const senderName = 'إيـا';
+    const message = 'Félicitations 💛\nمبروك';
+    let submitted;
     let posted = false;
     let checks = 0;
     let closed = false;
@@ -69,6 +72,7 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         if (path.endsWith('/download')) return reply({json:{url:origin+'/original'}});
         const video = url.searchParams.get('type') === 'video' || url.searchParams.get('cursor');
         return reply({json:{items:[{id:'fixture', kind:video?'video':'image',
+          ...(video ? {} : { senderName: submitted.senderName, message: submitted.message }),
           name:url.searchParams.get('event') + (video?'.mov':'.jpg'), bytes:100, modified:'2026-12-13'}],
           next:video?null:'more'}});
       }
@@ -91,7 +95,8 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       }});
       if (path === '/api/uploads') {
         if (rejectBatch) return reply({status:401});
-        const [file] = JSON.parse(body.toString()).files;
+        submitted = JSON.parse(body.toString());
+        const [file] = submitted.files;
         assert.equal(request.headers.authorization, 'Bearer ' + token);
         assert.equal(file.checksumSha256, checksum);
         return reply({json:{results:[{index:0, uploadId:file.uploadId, status:'authorized',
@@ -129,7 +134,16 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     assert.ok(checks > beforeReload);
     rejectBatch = true;
     await page.locator('input[type=file]').setInputFiles({name:'video.mp4',mimeType:'video/mp4',buffer:original});
-    await page.getByRole('button', {name:'Share memories'}).click();
+    const share = page.getByRole('button', {name:'Share memories'});
+    assert.ok(await share.isDisabled());
+    await page.fill('#sender-name', '   ');
+    assert.ok(await share.isDisabled());
+    await page.fill('#sender-name', senderName);
+    await page.fill('#guest-note', '💛'.repeat(201));
+    assert.ok(await share.isDisabled());
+    await page.fill('#guest-note', message);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await share.click();
     await page.getByText(/invitation is invalid/).waitFor();
     assert.equal(posted, false);
     assert.equal(await page.evaluate(() => sessionStorage.getItem('wedding-invite')), null);
@@ -141,6 +155,8 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
       throw error;
     });
     assert.ok(posted);
+    assert.equal(submitted.senderName, senderName);
+    assert.equal(submitted.message, message);
     await page.goto(origin + '/admin');
     await page.clock.install();
     const login = async key => {
@@ -153,11 +169,15 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.getByText('rehearsal.jpg').waitFor();
     await page.selectOption('select', 'wedding');
     await page.getByText('wedding.jpg').waitFor();
+    await page.getByText(senderName).waitFor();
+    assert.equal(await page.locator('blockquote').textContent(), message);
     const download = page.waitForEvent('download');
     await page.getByText('Download original').click();
     assert.equal((await download).suggestedFilename(), 'fixture.jpg');
     await page.getByText('Next', {exact:true}).click();
     await page.getByText('wedding.mov').waitFor();
+    await page.getByText('Unknown sender').waitFor();
+    assert.equal(await page.locator('blockquote').count(), 0);
     await page.getByRole('button', {name:'Videos', exact:true}).click();
     await page.getByText('Page 1').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -176,9 +196,11 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.goto(decoded);
     await page.getByText(/Videos up to/).waitFor();
     await page.locator('input[type=file]').setInputFiles({name:'video.mp4',mimeType:'video/mp4',buffer:original});
+    await page.fill('#sender-name', senderName);
     await page.getByRole('button', {name:'Share memories'}).click();
     await page.getByText(/Thank you for sharing/).waitFor();
     assert.ok(posted);
+    assert.equal(submitted.message, '');
     console.log(device, 'emulation passed');
   } finally {
     await browser.close();

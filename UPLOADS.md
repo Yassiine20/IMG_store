@@ -55,11 +55,21 @@ Use standard padded base64 of the raw SHA-256 digest. An empty MIME type
 falls back to the filename extension. Type checks are metadata-only.
 
 ```json
-{"files":[
+{"senderName":"Eya","message":"Félicitations!","files":[
   {"uploadId":"d43e83cb-0afa-4c16-83d0-503809bb8ca1","filename":"photo.jpg","contentType":"image/jpeg","sizeBytes":4853200,"checksumSha256":"<base64 digest>"},
   {"uploadId":"96472f79-1909-42a0-8597-a321bf784631","filename":"large.mov","contentType":"video/quicktime","sizeBytes":550000000,"checksumSha256":"<base64 digest>"}
 ]}
 ```
+
+Include the same guest details in every request for a selection, including retries.
+The required `senderName` accepts 1–80 Unicode code points after trimming.
+The optional `message` accepts up to 200, including line breaks. Invalid details
+return HTTP 400 with `INVALID_SENDER` or `INVALID_MESSAGE`.
+Each signed form includes `x-amz-meta-sender-name` and, for nonblank notes,
+`x-amz-meta-message` as Base64 of UTF-8 text. Together with the encoded filename
+and metadata keys these must fit 2048 bytes or the file gets `METADATA_TOO_LARGE`.
+Names are self-reported. Anyone with access to the original S3 object or a valid
+download link can also read its metadata.
 
 HTTP 200 returns one result per input in order. Sample fields are abbreviated.
 

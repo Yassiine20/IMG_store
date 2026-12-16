@@ -22,7 +22,7 @@ def response(status, body):
             "cache-control": "no-store"}, "body": json.dumps(body)}
 
 
-def authorize_batch(files, settings):
+def authorize_batch(files, settings, name, message):
     results = []
     seen = set()
     for index, item in enumerate(files):
@@ -34,11 +34,13 @@ def authorize_batch(files, settings):
                     raise RequestError(400, "DUPLICATE_ID", "Duplicate upload ID.")
                 seen.add(uid)
             upload = parse_upload(item, settings.image_limit, settings.video_limit)
+            form = sign_upload(client(settings.region), upload, settings.bucket,
+                               settings.prefix, settings.deadline, settings.ttl, name, message)
         except RequestError as error:
+            if error.status == 410:
+                raise
             result.update(status="rejected", error={"code": error.code, "message": str(error)})
         else:
-            form = sign_upload(client(settings.region), upload, settings.bucket,
-                               settings.prefix, settings.deadline, settings.ttl)
             result.update(status="authorized", upload=form)
         results.append(result)
     return results
@@ -58,8 +60,8 @@ def handler(event, context):
         if route == "POST /invite/verify":
             return response(200, {"verified": True, "event": settings.prefix,
                                   "uploadDeadline": settings.public()["uploadDeadline"]})
-        files = parse_batch(event, settings.batch_size)
-        return response(200, {"results": authorize_batch(files, settings)})
+        files, name, message = parse_batch(event, settings.batch_size)
+        return response(200, {"results": authorize_batch(files, settings, name, message)})
     except RequestError as error:
         return response(error.status, {"error": {"code": error.code, "message": str(error)}})
     except Exception as error:

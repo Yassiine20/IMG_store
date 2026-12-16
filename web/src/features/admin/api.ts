@@ -2,6 +2,7 @@ export type Collection = 'rehearsal' | 'wedding';
 export type Filter = 'all' | 'image' | 'video';
 export type Original = {
   id: string; name: string; kind: Exclude<Filter, 'all'>;
+  senderName?: string | null; message?: string | null;
   bytes: number; modified: string; url?: string;
 };
 export type Page = { items: Original[]; next: string | null };

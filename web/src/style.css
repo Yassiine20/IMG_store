@@ -95,7 +95,17 @@ h3 { font-size: 12px; font-weight: 500; margin: 15px 0 8px; }
 .ready-label { display: inline-flex; align-items: center; gap: 6px; color: #536244; font-size: 10px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; }
 .ready-label::before { content: '✓'; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #dfe8d7; font-size: 10px; }
 .selection-header p { margin: 0; font-size: 12px; color: #4f5947; }
-.review-copy { margin: 8px 0 0; color: #7a8072; font-size: 11px; line-height: 1.6; }
+.guest-details { display: grid; gap: 7px; margin: 16px 0; padding: 0; border: 0; min-width: 0; text-align: left; }
+.guest-details label, .note-footer { display: flex; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; }
+.guest-details small { font-size: 12px; color: #626852; font-weight: 400; }
+.guest-details label small, #note-count { margin-left: auto; white-space: nowrap; }
+.guest-details input, .guest-details textarea {
+  width: 100%; min-width: 0; font: inherit; font-size: 16px; color: inherit; padding: 10px 12px;
+  background: #fffefa; border: 1px solid #c9cbbb; border-radius: 10px; resize: vertical;
+}
+.guest-details input { margin-bottom: 6px; }
+.guest-details :focus { outline: 2px solid #697859; outline-offset: 1px; }
+.guest-details [role=alert] { color: #943c28; }
 .text-button { color: #536244; border: 0; background: transparent; text-decoration: underline; min-height: 44px; padding: 0; font-size: 11px; }
 .memory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 11px; }
 .memory-card { position: relative; min-width: 0; border: 1px solid #e0e2d7; border-radius: 4px; overflow: hidden; background: #f8f9f4; }

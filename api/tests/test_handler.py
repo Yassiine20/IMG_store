@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -38,12 +39,40 @@ class HandlerTests(unittest.TestCase):
         return dict(dict(filename="IMG.jpg", uploadId=str(uuid4()), contentType="image/jpeg",
                          sizeBytes=100, checksumSha256="A"*43+"="), **overrides)
 
-    def post(self, files, status=200):
+    def post(self, files, status=200, sender=None):
+        if sender is None:
+            sender = {"senderName": "Eya"}
         event = {"routeKey": "POST /uploads", "headers": {"authorization": "Bearer " + TOKEN},
-                 "body": json.dumps({"files": files})}
+                 "body": json.dumps({"files": files, **sender})}
         result = handler(event, None)
         self.assertEqual(result["statusCode"], status)
         return json.loads(result["body"]).get("results")
+
+    def test_guest_validation(self):
+        for sender in ({}, {"senderName": None}, {"senderName": "   "}, {"senderName": "x"*81},
+                       {"senderName": "a\nb"}, {"senderName": "Eya", "message": "💛"*201},
+                       {"senderName": "Eya", "message": 1}, {"senderName": "Eya", "message": "\x00"}):
+            self.post([self.file()], 400, sender)
+        for sender in ({"senderName": "Eya"}, {"senderName": "Eya", "message": "  "}):
+            fields = self.post([self.file()], sender=sender)[0]["upload"]["fields"]
+            self.assertNotIn("x-amz-meta-message", fields)
+
+    def test_signed_guest_details(self):
+        sender = {"senderName": "  آية ", "message": " Félicitations!\r\nمبروك 💛 "}
+        files = [self.file(), self.file(filename="movie.mp4", contentType="video/mp4")]
+        for result in self.post(files, sender=sender):
+            fields = result["upload"]["fields"]
+            conditions = json.loads(base64.b64decode(fields["policy"]))["conditions"]
+            for key, value in (("sender-name", "آية"), ("message", "Félicitations!\nمبروك 💛")):
+                field = "x-amz-meta-" + key
+                self.assertEqual(base64.b64decode(fields[field]).decode(), value)
+                self.assertIn({field: fields[field]}, conditions)
+
+    def test_combined_metadata_limit(self):
+        sender = {"senderName": "💛"*80, "message": "💛"*200}
+        results = self.post([self.file(), self.file(filename="é"*125+".jpg")], sender=sender)
+        self.assertEqual(results[0]["status"], "authorized")
+        self.assertEqual(results[1]["error"]["code"], "METADATA_TOO_LARGE")
 
     def test_access_and_deadline(self):
         event = {"routeKey": "POST /uploads", "body": "{", "headers": {}}

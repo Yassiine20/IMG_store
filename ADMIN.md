@@ -71,7 +71,10 @@ There are no media edits, collection controls or invitation changes.
 
 Preview and download URLs are bearer links valid for up to five minutes,
 including after logout. Refresh to renew previews. HEIC/HEIF and unsupported
-formats offer original downloads. Treat guest content as untrusted.
+formats offer original downloads. The gallery shows each guest’s self-reported
+name and optional note. Media responses include nullable `senderName` and
+`message` fields. Older uploads show “Unknown sender”. Notes stay with the
+originals and are readable through signed media links. Treat guest content as untrusted.
 
 ## Offline verification
 

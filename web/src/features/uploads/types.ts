@@ -9,6 +9,7 @@ export type Settings = {
   acceptedContentTypes: string[];
 };
 
+export type Guest = { senderName: string; message: string };
 export type Item = { id: string; file: File; previewUrl?: string };
 export type Progress = {
   state: 'Preparing' | 'Ready' | 'Uploading' | 'Retrying' | 'Uploaded' | 'Failed';

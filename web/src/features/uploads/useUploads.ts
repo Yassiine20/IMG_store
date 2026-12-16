@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { authorize, Failure, settings, verifyInvite } from './api';
 import { forgetInvite, readInvite, rememberInvite } from './invitation';
-import type { Item, Progress, Settings } from './types';
+import type { Guest, Item, Progress, Settings } from './types';
 import { checksum, transfer } from './uploadClient';
 import { runQueue } from './uploadQueue';
 
@@ -68,7 +68,7 @@ export function useUploads() {
     return () => window.removeEventListener('hashchange', changed);
   }, []);
 
-  async function share(items: Item[]) {
+  async function share(items: Item[], guest: Guest) {
     if (lock.current || !token.current || state !== 'ready') return false;
     const invitation = token.current;
     lock.current = true;
@@ -80,7 +80,7 @@ export function useUploads() {
       const done = new Set<string>();
       await runQueue(remaining, current, {
         checksum, transfer,
-        authorize: batch => authorize(batch, invitation),
+        authorize: batch => authorize(batch, invitation, guest),
         update(id, value) {
           if (value.state === 'Uploaded') done.add(id);
           setProgress(old => ({ ...old, [id]: value }));

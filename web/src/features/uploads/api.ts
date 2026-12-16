@@ -1,4 +1,4 @@
-import type { Prepared, Result, Settings } from './types';
+import type { Guest, Prepared, Result, Settings } from './types';
 
 export class Failure extends Error {
   constructor(message: string, readonlyStatus = 0, delay = 0) {
@@ -60,11 +60,11 @@ export async function settings(): Promise<Settings> {
   return config;
 }
 
-export async function authorize(files: Prepared[], token: string): Promise<Result[]> {
+export async function authorize(files: Prepared[], token: string, guest: Guest): Promise<Result[]> {
   const response = await request('/uploads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ files: files.map(({ id, file, checksumSha256 }) => ({
+    body: JSON.stringify({ ...guest, files: files.map(({ id, file, checksumSha256 }) => ({
       uploadId: id, filename: file.name, contentType: file.type, sizeBytes: file.size, checksumSha256,
     })) }),
   });

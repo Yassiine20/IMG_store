@@ -18,7 +18,7 @@ class SigningTests(unittest.TestCase):
         deadline = datetime.now(timezone.utc) + timedelta(seconds=60)
         upload = Upload(str(uuid4()), "été.jpg", "image/jpeg", 125, "A"*43+"=")
         def sign():
-            return sign_upload(client, upload, "test-bucket", "rehearsal", deadline, 600)
+            return sign_upload(client, upload, "test-bucket", "rehearsal", deadline, 600, "Eya", "Cheers!")
         form = sign()
         fields = form["fields"]
         self.assertEqual(sign()["fields"]["key"], fields["key"])
@@ -31,7 +31,7 @@ class SigningTests(unittest.TestCase):
         self.assertIn({"x-amz-checksum-sha256": upload.checksum}, conditions)
         from dataclasses import replace
         other = sign_upload(client, replace(upload, checksum="B"*42+"A="),
-                            "test-bucket", "rehearsal", deadline, 600)
+                            "test-bucket", "rehearsal", deadline, 600, "Eya", "Cheers!")
         self.assertNotEqual(other["fields"]["key"], fields["key"])
         self.assertIn({"key": fields["key"]}, conditions)
         self.assertIn({"Content-Type": "image/jpeg"}, conditions)

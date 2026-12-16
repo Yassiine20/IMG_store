@@ -82,7 +82,7 @@ def run(directory, folder):
             files = [{**data, **changes}]
             if error and config["maxBatchSize"] > 1:
                 files.append({**data, "uploadId": str(uuid4())})
-            result = requests.post(api, headers=headers, json={"files": files}, timeout=15)
+            result = requests.post(api, headers=headers, json={"senderName": "Test", "message": "Félicitations!", "files": files}, timeout=15)
             check(result.status_code == 200, f"Authorization returned {result.status_code}")
             items = result.json()["results"]
             if error:
@@ -108,6 +108,8 @@ def run(directory, folder):
                                  headers={"Origin": origin}, timeout=20)
 
         check(post(body, key=key + ".changed").status_code == 403, "Modified key accepted")
+        for field in ("x-amz-meta-sender-name", "x-amz-meta-message"):
+            check(post(body, **{field: "YWJj"}).status_code == 403, "Modified guest details accepted")
         check(post(body + b"x").status_code in (400, 403), "Modified size accepted")
         altered = bytes([body[0] ^ 1]) + body[1:]
         altered_digest = base64.b64encode(hashlib.sha256(altered).digest()).decode()
@@ -117,7 +119,7 @@ def run(directory, folder):
         check(post(altered, **{"x-amz-checksum-sha256": altered_digest}).status_code in (400, 403),
               "Altered bytes and matching altered checksum accepted")
         if config["maxBatchSize"] >= 2:
-            duplicate = requests.post(api, headers=headers, json={"files": [data, data]}, timeout=15)
+            duplicate = requests.post(api, headers=headers, json={"senderName": "Test", "message": "Félicitations!", "files": [data, data]}, timeout=15)
             check(duplicate.json()["results"][1]["error"]["code"] == "DUPLICATE_ID", "Duplicate accepted")
         if path == jpg:
             expiration = datetime.fromisoformat(form["expiresAt"].replace("Z", "+00:00"))

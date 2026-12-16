@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { guestError } from './features/uploads/validation';
 import { useUploads } from './features/uploads/useUploads';
 
 type SelectedFile = {
@@ -20,6 +21,9 @@ export default function App() {
   const { busy, ready, retry, message, config, share, progress, refresh, reset } = useUploads();
   const picker = useRef<HTMLInputElement>(null);
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([]);
+  const [senderName, setSenderName] = useState('');
+  const [note, setNote] = useState('');
+  const problem = guestError(senderName, note, selectedFiles);
   const [pageState, setPageState] = useState<PageState>('review');
   const previewUrls = useRef(new Set<string>());
 
@@ -34,7 +38,8 @@ export default function App() {
     sum + item.file.size * (progress[item.id]?.percent ?? 0), 0) / (total || 1));
 
   async function submit() {
-    if (await share(selectedFiles)) {
+    if (problem) return;
+    if (await share(selectedFiles, { senderName: senderName.trim(), message: note.trim() })) {
       clearFiles();
       setPageState('thanks');
     }
@@ -71,6 +76,8 @@ export default function App() {
   function clearFiles() {
     selectedFiles.forEach(({ previewUrl }) => releasePreview(previewUrl));
     setSelectedFiles([]);
+    setSenderName('');
+    setNote('');
     reset();
     setPageState('review');
   }
@@ -142,7 +149,19 @@ export default function App() {
                   </div>
                   <button className="text-button" type="button" disabled={busy} onClick={clearFiles}>Clear all</button>
                 </div>
-                <p className="review-copy">Everything looks lovely. You can add a few more moments or review your selection below.</p>
+                <fieldset className="guest-details" disabled={busy}>
+                  <label htmlFor="sender-name">Your name <span aria-hidden="true">*</span></label>
+                  <input id="sender-name" autoComplete="name" required dir="auto" value={senderName}
+                    onChange={event => setSenderName(event.target.value)} />
+                  <label htmlFor="guest-note">A little message for the couple ♡ <small>Optional</small></label>
+                  <textarea id="guest-note" rows={3} dir="auto" value={note} aria-describedby="note-count"
+                    onChange={event => setNote(event.target.value)} />
+                  <div className="note-footer">
+                    <small>Shared with the couple on every photo and video.</small>
+                    <small id="note-count">{[...note.trim()].length} / 200</small>
+                  </div>
+                  {problem && (senderName || note) && <small role="alert">{problem}</small>}
+                </fieldset>
                 {(busy || uploaded > 0) && <div role="status" className="upload-summary">
                   {uploaded} of {selectedFiles.length} shared · {percent}%
                   <progress max="100" value={percent} />
@@ -177,7 +196,7 @@ export default function App() {
                 <button className="add-more-button" type="button" disabled={!ready} onClick={() => picker.current?.click()}>
                   + Add more memories
                 </button>
-                <button className="share-preview-button" type="button" disabled={!ready} onClick={submit}>
+                <button className="share-preview-button" type="button" disabled={!ready || !!problem} onClick={submit}>
                   {busy ? 'Sharing…' : uploaded === selectedFiles.length ? 'Finish' : uploaded ? 'Share remaining memories' : 'Share memories'} <span aria-hidden="true">↗</span>
                 </button>
               </div>

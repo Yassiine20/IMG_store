@@ -37,3 +37,8 @@
   .organizer button { padding:11px; }
   .organizer dl { grid-template-columns:1fr 1fr 1.5fr; }
 }
+.originals .guest-name { overflow-wrap:anywhere; font-weight:600; }
+.originals blockquote {
+  margin:0 0 14px; padding-inline-start:12px; border-inline-start:2px solid #c9b898;
+  font:italic 20px/1.35 'Instrument Serif', Georgia, serif; white-space:pre-wrap; overflow-wrap:anywhere;
+}

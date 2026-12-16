@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import os
@@ -74,6 +75,21 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(args["ExpiresIn"], 300)
         self.assertEqual(args["Params"]["Key"], PREFIX + PHOTO)
         self.assertIn("attachment", args["Params"]["ResponseContentDisposition"])
+
+    def test_gallery_guest_details(self):
+        metadata = self.client.head_object.return_value["Metadata"]
+        self.client.list_objects_v2.return_value = {"Contents": [{"Key": PREFIX + PHOTO}]}
+        def item():
+            return self.call("GET /admin/media", event="wedding")["items"][0]
+        self.assertIsNone(item()["senderName"])
+        metadata["sender-name"] = base64.b64encode("آية".encode()).decode()
+        metadata["message"] = base64.b64encode("Félicitations!\n💛".encode()).decode()
+        result = item()
+        self.assertEqual(result["senderName"], "آية")
+        self.assertEqual(result["message"], "Félicitations!\n💛")
+        for bad in ("???", "/w=="):
+            metadata["message"] = bad
+            self.assertIsNone(item()["message"])
 
     def test_stats_and_gallery(self):
         pages = [{"Contents": [{"Key": PREFIX + PHOTO, "Size": 10}], "NextContinuationToken": "second"},
