@@ -8,14 +8,26 @@ from unittest.mock import patch
 
 from admin.handler import handler
 
-KEYS = [c * 43 for c in "abc"]
-HASHES = {str(i): hashlib.sha256(k.encode()).hexdigest() for i, k in enumerate(KEYS)}
+ORGANIZERS = ["organizer-1", "organizer-2", "organizer-3"]
+AUTH_ENV = dict(ORGANIZER_ISSUER="https://cognito-idp.eu-west-3.amazonaws.com/eu-west-3_fixture",
+                ORGANIZER_CLIENT_ID="fixtureclient", ORGANIZER_SCOPE="album/admin",
+                ORGANIZER_ORIGIN="https://wedding-album-00000000000000000000.auth.eu-west-3.amazoncognito.com")
+
+
+def context(subject):
+    if subject not in ORGANIZERS:
+        return {}
+    claims = dict(sub=subject, token_use="access", exp="4102444800",
+                  iss=AUTH_ENV["ORGANIZER_ISSUER"], client_id=AUTH_ENV["ORGANIZER_CLIENT_ID"])
+    return {"authorizer": {"jwt": {"claims": claims, "scopes": ["openid", "album/admin"]}}}
+
+
 PHOTO = "e" * 64 + ".jpg"
 VIDEO = "f" * 64 + ".mov"
 PREFIX = "originals/wedding/"
 
 
-@patch.dict(os.environ, ADMIN_KEY_HASHES=json.dumps(HASHES), UPLOAD_BUCKET="fixture")
+@patch.dict(os.environ, AUTH_ENV, UPLOAD_BUCKET="fixture")
 class AdminTests(unittest.TestCase):
     def setUp(self):
         mock = patch("admin.handler.storage")
@@ -27,8 +39,8 @@ class AdminTests(unittest.TestCase):
             "LastModified": datetime.now(timezone.utc)}
         self.client.generate_presigned_url.return_value = "https://example.invalid"
 
-    def call(self, route, key=KEYS[0], status=200, body=None, **query):
-        result = handler({"routeKey": route, "headers": {"authorization": "Bearer " + key},
+    def call(self, route, key=ORGANIZERS[0], status=200, body=None, **query):
+        result = handler({"routeKey": route, "requestContext": context(key),
                           "queryStringParameters": query, "body": json.dumps(body)}, None)
         self.assertEqual(result["statusCode"], status)
         self.assertIn("no-store", result["headers"]["cache-control"])
@@ -49,19 +61,35 @@ class AdminTests(unittest.TestCase):
         secret.return_value = {"SecretString": "b"*43}
         self.call(route, status=409)
         secret.return_value = {"SecretString": token + "\n"}
-        for key in KEYS:
+        for key in ORGANIZERS:
             self.assertEqual(self.call(route, key), {
                 "url": "https://example.invalid/#invite=" + token, "event": "rehearsal"})
         secret.assert_called_with(SecretId="fixture", VersionStage="AWSCURRENT")
         self.storage.assert_not_called()
 
     def test_authentication(self):
-        for i, key in enumerate(KEYS):
-            self.assertEqual(self.call("GET /admin/me", key), {"alias": str(i)})
-        for route in ("GET /admin/me", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download"):
-            self.call(route, "g" * 43, 401, event="wedding")
-        os.environ["ADMIN_KEY_HASHES"] = "{}"
-        self.call("GET /admin/me", status=401)
+        for subject in ORGANIZERS:
+            self.assertEqual(self.call("GET /admin/me", subject), {"alias": subject})
+        for route in ("GET /admin/me", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download",
+                      "GET /admin/invitation", "GET /admin/settings", "POST /admin/settings"):
+            result = handler({"routeKey": route, "headers": {"authorization": "Bearer " + "a"*43}}, None)
+            self.assertEqual(result["statusCode"], 401)
+        for override in (dict(token_use="id"), dict(client_id="other"), dict(iss="other"),
+                         dict(exp="1"), dict(exp="bad"), dict(sub=""), dict(sub=None)):
+            ctx = context(ORGANIZERS[0])
+            ctx["authorizer"]["jwt"]["claims"].update(override)
+            result = handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)
+            self.assertEqual(result["statusCode"], 401)
+        for scopes in ([], ["openid"], "album/admin", None):
+            ctx = context(ORGANIZERS[0])
+            ctx["authorizer"]["jwt"]["scopes"] = scopes
+            self.assertEqual(handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)["statusCode"], 401)
+        self.storage.assert_not_called()
+
+    def test_login_metadata_only(self):
+        data = self.call("GET /auth/config", key=None)
+        self.assertEqual(data, {"issuer": AUTH_ENV["ORGANIZER_ISSUER"], "clientId": "fixtureclient",
+                                "origin": AUTH_ENV["ORGANIZER_ORIGIN"], "scope": "album/admin"})
         self.storage.assert_not_called()
 
     def test_scope_and_download(self):

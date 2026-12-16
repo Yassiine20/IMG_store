@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request, size, Unauthorized, type Collection, type Filter, type Original, type Page } from './api';
+import { type Access, request, size, Unauthorized, type Collection, type Filter, type Original, type Page } from './api';
 
 function Preview({ item }: { item: Original }) {
   const [failed, fail] = useState(false);
@@ -10,7 +10,7 @@ function Preview({ item }: { item: Original }) {
 }
 
 export default function MediaGallery({ access, collection, logout }: {
-  access: string; collection: Collection; logout: () => void;
+  access: Access; collection: Collection; logout: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [history, setHistory] = useState(['']);

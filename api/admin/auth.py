@@ -1,18 +1,29 @@
-import hashlib
-import hmac
-import json
 import os
-import re
+import time
 
 
-def authenticate(header):
-    match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", header, re.IGNORECASE)
-    if not match:
+def login_config():
+    """Public metadata only. The browser is an OAuth public client."""
+    return {"issuer": os.environ["ORGANIZER_ISSUER"],
+            "clientId": os.environ["ORGANIZER_CLIENT_ID"],
+            "origin": os.environ["ORGANIZER_ORIGIN"],
+            "scope": os.environ["ORGANIZER_SCOPE"]}
+
+
+def authenticate(event):
+    """Only trust the JWT context supplied by the HTTP API authorizer."""
+    try:
+        jwt = event["requestContext"]["authorizer"]["jwt"]
+        claims = jwt["claims"]
+        subject = claims["sub"]
+        if (claims["token_use"] != "access"
+                or claims["iss"] != os.environ["ORGANIZER_ISSUER"]
+                or claims["client_id"] != os.environ["ORGANIZER_CLIENT_ID"]
+                or not isinstance(jwt["scopes"], list)
+                or os.environ["ORGANIZER_SCOPE"] not in jwt["scopes"]
+                or int(claims["exp"]) <= time.time()
+                or not isinstance(subject, str) or not subject.strip()):
+            return None
+        return subject
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    keys = json.loads(os.environ.get("ADMIN_KEY_HASHES", "{}"))
-    if not isinstance(keys, dict) or not 1 <= len(keys) <= 3:
-        return None
-    digest = hashlib.sha256(match[1].encode()).hexdigest()
-    matches = [alias for alias, expected in keys.items()
-               if hmac.compare_digest(digest, expected)]
-    return matches[0] if len(matches) == 1 else None

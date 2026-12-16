@@ -190,12 +190,11 @@ Use a new directory for a later rehearsal and change both paths consistently.
 .wedding/venv/bin/python api/tests/rehearsal.py prepare .wedding/hardening
 ```
 
-Keep invite.token private. Only its SHA-256 hex digest is in the
-generated rehearsal.tfvars. Use the same explicit file for every rehearsal plan
-and approved apply, including suspension. Omitting it can silently select an older
-terraform.tfvars. Before switching to wedding, deliberately replace this argument
-with the correct private wedding file based on terraform.tfvars.example. Keep
-local inputs and invitation backups private and outside Git.
+Keep invite.token private. Generated rehearsal.tfvars belongs to its original
+invitation. For an existing family QR, use the active Terraform inputs in
+infra/terraform/api/terraform.tfvars. An older rehearsal.tfvars passed on the
+command line overrides those values and can invalidate the printed QR.
+Keep inputs and invitation backups private and outside Git.
 
 For the fixed family QR, first review and apply bootstrap after authorization.
 The API root needs the new rehearsal_secret_arn output. Confirm the correct AWS
@@ -209,14 +208,24 @@ secret_arn=$(terraform -chdir=infra/terraform/bootstrap output -raw rehearsal_se
 aws secretsmanager put-secret-value --region eu-west-3 --secret-id "${secret_arn:?}" --secret-string file://.wedding/hardening/invite.token --query VersionId
 ```
 
+For the first Cognito release, follow the [two-stage organizer migration](ADMIN.md)
+before running a full API plan. This lets the first organizer complete MFA enrollment
+before the existing access key is retired.
+
 Review and deploy the API before publishing the frontend. The frontend needs
 POST /invite/verify to enable selection. Preserve the Amplify app and main branch.
 
 ```sh
-rehearsal=../../../.wedding/hardening/rehearsal.tfvars
+umask 077
 terraform -chdir=infra/terraform/api validate
-terraform -chdir=infra/terraform/api plan -var-file="$rehearsal"
+terraform -chdir=infra/terraform/api plan -out=review.tfplan
+python3 infra/terraform/api/check_invitation.py infra/terraform/api/review.tfplan
 ```
+
+The check reads the current rehearsal secret in memory and compares its digest
+with both planned functions. For a hash-only repair, add `--repair-only` to
+reject unrelated resource changes. Review the saved plan before applying it.
+This check is for rehearsal only. Keep plan files private.
 
 After creating or replacing the API, plan and apply hosting again to connect
 the new endpoint. Hosting discovers tagged HTTP APIs in the configured region.
@@ -232,7 +241,7 @@ fragment and keeps the invitation in sessionStorage for tab refreshes. If storag
 is unavailable, rescan after refreshing. Reselect local files after a refresh.
 Never log tokens, signed forms or QR links. Regenerate the QR after URL or token changes.
 
-See [API contract and architecture](UPLOADS.md) and [read-only organizer dashboard](ADMIN.md).
+See [API contract and architecture](UPLOADS.md) and [organizer sign-in and staged Cognito migration](ADMIN.md).
 
 ### Verify the rehearsal
 

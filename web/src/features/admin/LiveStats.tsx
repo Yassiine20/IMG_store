@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { request, size, Unauthorized, type Collection, type Stats } from './api';
+import { type Access, request, size, Unauthorized, type Collection, type Stats } from './api';
 import { localTime } from '../schedule';
 
 export default function LiveStats({ collection, access, logout }: {
-  collection: Collection; access: string; logout: () => void;
+  collection: Collection; access: Access; logout: () => void;
 }) {
   const [stats, setStats] = useState<Stats>();
   const [error, setError] = useState(false);

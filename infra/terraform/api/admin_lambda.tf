@@ -1,21 +1,3 @@
-variable "admin_key_hashes" {
-  description = "Organizer aliases and SHA-256 digests of random access keys. Empty disables access."
-  type        = map(string)
-  sensitive   = true
-  nullable    = false
-  default     = {}
-  validation {
-    condition     = !contains(values(var.admin_key_hashes), var.invite_token_hash)
-    error_message = "Administrator credentials must be separate from the guest invitation."
-  }
-  validation {
-    condition = length(var.admin_key_hashes) <= 3 && length(distinct(values(var.admin_key_hashes))) == length(var.admin_key_hashes) && alltrue([
-      for alias, digest in var.admin_key_hashes : can(regex("^[a-zA-Z0-9_-]{1,32}$", alias)) && can(regex("^[a-f0-9]{64}$", digest))
-    ])
-    error_message = "Provide at most three unique lowercase SHA-256 digests with short alphanumeric aliases (underscore and dash allowed)."
-  }
-}
-
 locals {
   admin_name = "wedding-album-admin"
 }
@@ -53,7 +35,10 @@ resource "aws_lambda_function" "admin" {
       SETTINGS_TABLE       = aws_dynamodb_table.settings.name
       UPLOADS_ENABLED      = tostring(var.uploads_enabled)
       UPLOAD_BUCKET        = data.terraform_remote_state.storage.outputs.uploads_bucket_name
-      ADMIN_KEY_HASHES     = jsonencode(var.admin_key_hashes)
+      ORGANIZER_CLIENT_ID  = aws_cognito_user_pool_client.organizers.id
+      ORGANIZER_ISSUER     = local.organizer_issuer
+      ORGANIZER_ORIGIN     = local.organizer_origin
+      ORGANIZER_SCOPE      = local.organizer_scope
       REHEARSAL_SECRET_ARN = data.terraform_remote_state.bootstrap.outputs.rehearsal_secret_arn
       FRONTEND_ORIGIN      = data.terraform_remote_state.hosting.outputs.frontend_origin
       EVENT_PREFIX         = var.event_prefix

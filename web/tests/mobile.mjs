@@ -44,13 +44,68 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
   try {
     const page = await browser.newPage(devices[device]);
     page.setDefaultTimeout(20000);
-    await page.route('https://**/*', route => route.abort());
+    const provider = {
+      origin:'https://wedding-album-00000000000000000000.auth.eu-west-3.amazoncognito.com',
+      issuer:'https://cognito-idp.eu-west-3.amazonaws.com/eu-west-3_fixture',
+      clientId:'fixtureclient', scope:'album/admin',
+    };
+    let challenge, nonce, accessToken, exchanges = 0, refreshes = 0, revocations = 0;
+    const encoded = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const redirect = (route, target) => route.fulfill({
+      contentType:'text/html', body:'<script>location.replace(' + JSON.stringify(target) + ')</script>',
+    });
+    await page.route('https://**/*', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== provider.origin) return route.abort();
+      const params = url.searchParams;
+      const form = new URLSearchParams(req.postData());
+      const headers = {'Access-Control-Allow-Origin':origin};
+      if (url.pathname === '/oauth2/authorize') {
+        assert.equal(params.get('client_id'), provider.clientId);
+        assert.equal(params.get('response_type'), 'code');
+        assert.equal(params.get('redirect_uri'), origin + '/admin');
+        assert.equal(params.get('code_challenge_method'), 'S256');
+        assert.equal(params.get('prompt'), 'login');
+        assert.ok(params.get('scope').split(' ').includes('album/admin'));
+        challenge = params.get('code_challenge');
+        nonce = params.get('nonce');
+        assert.ok(nonce && params.get('state'));
+        return redirect(route,origin + '/admin?code=fixture&state=' + encodeURIComponent(params.get('state')));
+      }
+      if (url.pathname === '/oauth2/token') {
+        assert.equal(form.get('client_id'), provider.clientId);
+        assert.equal(form.has('client_secret'), false);
+        if (form.get('grant_type') === 'authorization_code') {
+          assert.equal(form.get('code'), 'fixture');
+          assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'),challenge);
+          exchanges++;
+        } else {
+          assert.equal(form.get('grant_type'), 'refresh_token');
+          assert.equal(form.get('refresh_token'), 'refresh-fixture');
+          refreshes++;
+        }
+        accessToken = 'access-fixture-' + exchanges + '-' + refreshes;
+        const claims = {sub:'organizer',email:'admin@example.invalid',iss:provider.issuer,aud:provider.clientId,nonce};
+        return route.fulfill({headers,json:{token_type:'Bearer',access_token:accessToken,expires_in:900,
+          refresh_token:'refresh-fixture',id_token:encoded({alg:'RS256'})+'.'+encoded(claims)+'.fixture'}});
+      }
+      if (url.pathname === '/oauth2/revoke') {
+        assert.equal(form.get('token'),'refresh-fixture');
+        revocations++;
+        return route.fulfill({headers,json:{}});
+      }
+      assert.equal(url.pathname,'/logout');
+      assert.equal(params.get('logout_uri'),origin+'/admin');
+      return redirect(route,origin+'/admin');
+    });
     const senderName = 'إيـا';
     const message = 'Félicitations 💛\nمبروك';
     let submitted;
     let posted = false;
     let checks = 0;
     let closed = false;
+    let mismatch = false;
     const defaults = { opensAt:null, paused:false, countdown:true, photosOnly:false,
       maxImageBytes:25000000, maxVideoBytes:500000000,
       messages:{ welcome:'Welcome', scheduled:'Soon', closed:'The wedding collection is closed.',
@@ -70,9 +125,11 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
         response.end(json ? JSON.stringify(json) : body);
       }
       const path = ['/', '/admin'].includes(url.pathname) ? '/index.html' : url.pathname;
+      if (path === '/api/auth/config') return reply({json:provider});
       if (path.startsWith('/api/admin/')) {
-        if (request.headers.authorization !== 'Bearer ' + 'a'.repeat(43)) return reply({status:401});
+        if (!accessToken || request.headers.authorization !== 'Bearer ' + accessToken) return reply({status:401});
         if (path.endsWith('/me')) return reply({json:{alias:'organizer'}});
+        if (path.endsWith('/invitation') && mismatch) return reply({status:409,json:{error:'Invitation does not match the rehearsal'}});
         if (path.endsWith('/invitation')) return reply({json:{event:'rehearsal',url:invitation}});
         if (path.endsWith('/settings')) {
           if (request.method === 'POST') {
@@ -182,16 +239,25 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     assert.ok(posted);
     assert.equal(submitted.senderName, senderName);
     assert.equal(submitted.message, message);
-    await page.goto(origin + '/admin');
-    await page.clock.install();
-    const login = async key => {
-      await page.fill('input[type=password]', key);
-      await page.getByText('Open album').click();
+    assert.equal(await page.locator('a[href="/admin"]').count(), 0);
+    await page.goto(origin + '/admin?code=untrusted&state=unknown');
+    await page.getByText(/Sign-in was not completed/).waitFor();
+    assert.equal(exchanges, 0);
+    assert.equal(page.url(),origin+'/admin');
+    assert.equal(await page.locator('input[type=password]').count(),0);
+    const login = async () => {
+      await page.getByText('Sign in securely').click();
+      await page.getByText('rehearsal.jpg').waitFor();
+      assert.equal(page.url(),origin+'/admin');
+      const storage = await page.evaluate(() => JSON.stringify([sessionStorage,localStorage]));
+      assert.doesNotMatch(storage,/access-fixture|refresh-fixture|code_verifier/);
     };
-    await login(token);
-    await page.getByText('Check your organizer key.').waitFor();
-    await login('a'.repeat(43));
+    await login();
+    await page.clock.install();
+    await page.clock.fastForward(855000);
+    await page.getByText('Refresh', {exact:true}).click();
     await page.getByText('rehearsal.jpg').waitFor();
+    assert.equal(refreshes,1);
     await page.getByText('Settings', {exact:true}).click();
     await page.getByText('Album settings').waitFor();
     await page.getByLabel('Opening time').fill('2099-02-01T12:00');
@@ -234,16 +300,23 @@ for (const [engine, device] of [[webkit, 'iPhone 13'], [chromium, 'Pixel 5']]) {
     await page.getByText('Page 1').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.clock.fastForward(1801000);
-    await page.getByText('Open album').waitFor();
-    await login('a'.repeat(43));
+    await page.getByText('Sign in securely').waitFor();
+    assert.equal(revocations,1);
+    await login();
+    mismatch = true;
     await page.getByText('Invitation', {exact:true}).click();
+    await page.getByText(/saved QR code does not match/).waitFor();
+    assert.equal(await page.locator('.qr-panel svg').count(), 0);
+    mismatch = false;
+    await page.getByText('Retry').click();
     await page.locator('.qr-panel svg').waitFor();
     const decoded = await decodeExport(page, 'png');
     assert.equal(decoded, invitation);
     assert.equal(await decodeExport(page, 'svg'), invitation);
     await page.getByText('Gallery', {exact:true}).click();
     await page.getByText('Sign out').click();
-    await page.getByText('Open album').waitFor();
+    await page.getByText('Sign in securely').waitFor();
+    assert.equal(revocations,2);
     posted = false;
     await page.goto(decoded);
     await page.getByText(/Videos up to/).waitFor();

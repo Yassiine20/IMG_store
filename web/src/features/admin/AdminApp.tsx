@@ -1,81 +1,89 @@
 import { useCallback, useEffect, useState } from 'react';
-import { request, Unauthorized, type Collection } from './api';
+import type { Access, Collection } from './api';
+import { signIn, takeCallback, type Session } from './auth';
 import MediaGallery from './MediaGallery';
 import Invitation from './Invitation';
 import SettingsPanel from './SettingsPanel';
 import LiveStats from './LiveStats';
 import './admin.css';
 
-type Session = { key: string; alias: string };
-
 export default function AdminApp() {
   const [session, setSession] = useState<Session>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const callback = takeCallback();
+    if (!callback) return;
+    setBusy(true);
+    callback.then(setSession).catch(() => {
+      setMessage('Sign-in was not completed. Please try again.');
+    }).finally(() => setBusy(false));
+  }, []);
+
   const logout = useCallback(() => {
     setSession(undefined);
-    setMessage('Sign in again to view the album.');
-  }, []);
+    setBusy(true);
+    setMessage('Signing out…');
+    void session?.end();
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
-    const duration = 30 * 60 * 1000;
-    let until = Date.now() + duration;
-    let timer = window.setTimeout(logout, duration);
-    function activity() {
-      if (Date.now() >= until) return logout();
-      until = Date.now() + duration;
-      clearTimeout(timer);
-      timer = window.setTimeout(logout, duration);
+    function check() {
+      if (!session?.active()) return logout();
+      if (!document.hidden) void session.access().catch(logout);
     }
-    function check() { if (Date.now() >= until) logout(); }
+    function activity() {
+      if (!session?.active()) return logout();
+      session.activity();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) logout();
+    }
+    const timer = window.setInterval(check, 30000);
     const events = ['pointerdown', 'keydown', 'scroll'];
     events.forEach(name => window.addEventListener(name, activity, true));
     document.addEventListener('visibilitychange', check);
-    window.addEventListener('pagehide', logout);
+    window.addEventListener('pageshow', restore);
     return () => {
-      clearTimeout(timer);
+      window.clearInterval(timer);
       events.forEach(name => window.removeEventListener(name, activity, true));
       document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('pagehide', logout);
+      window.removeEventListener('pageshow', restore);
     };
   }, [session, logout]);
 
-  async function login(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const input = event.currentTarget.elements.namedItem('access') as HTMLInputElement;
-    const key = input.value.trim();
-    input.value = '';
+  async function login() {
     setBusy(true);
     setMessage('');
-    try {
-      const { alias } = await request<{ alias: string }>(key, 'me');
-      setSession({ key, alias });
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Sign-in failed.');
-    } finally { setBusy(false); }
+    try { await signIn(); }
+    catch {
+      setMessage('Secure sign-in is unavailable. Please try again.');
+      setBusy(false);
+    }
   }
 
   return <div className="page organizer">
     <header className="site-header">
       <a href="/" className="wordmark" aria-label="Guest album">H<span>&amp;</span>N</a>
-      <span className="header-note">{session?.alias ?? 'Private album'}</span>
+      <span className="header-note">{session?.label ?? 'Private album'}</span>
       {session && <button onClick={logout}>Sign out</button>}
     </header>
-    {session ? <Dashboard access={session.key} logout={logout} /> :
+    {session ? <Dashboard access={session.access} logout={logout} /> :
       <main className="access-card">
         <p className="eyebrow">Houssem &amp; Narjess</p>
-        <h1>Organizer sign-in</h1>
-        <form onSubmit={login}>
-          <label>Private access key<input autoComplete="current-password" name="access" type="password" required disabled={busy} /></label>
-          <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Open album'}</button>
-          <p role="status">{message}</p>
-        </form>
+        <h1>Private album</h1>
+        <p>Invited organizers only. Have your authenticator app ready.</p>
+        <button type="button" className="primary" disabled={busy} onClick={login}>
+          {busy ? 'Please wait…' : 'Sign in securely'}
+        </button>
+        <p role="status">{message}</p>
       </main>}
   </div>;
 }
 
-function Dashboard({ access, logout }: { access: string; logout: () => void }) {
+function Dashboard({ access, logout }: { access: Access; logout: () => void }) {
   const [tab, show] = useState('Gallery');
   return <main>
     <nav className="album-tools" aria-label="Organizer tools">
@@ -88,7 +96,7 @@ function Dashboard({ access, logout }: { access: string; logout: () => void }) {
   </main>;
 }
 
-function Gallery({ access, logout }: { access: string; logout: () => void }) {
+function Gallery({ access, logout }: { access: Access; logout: () => void }) {
   const [collection, select] = useState<Collection>('rehearsal');
   const [refresh, reload] = useState(0);
   function reset(event: Collection) {

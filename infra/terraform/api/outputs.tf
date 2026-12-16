@@ -6,3 +6,15 @@ output "upload_endpoint" {
 output "config_endpoint" {
   value = "${aws_apigatewayv2_api.uploads.api_endpoint}/config"
 }
+
+output "organizer_pool_id" {
+  value = aws_cognito_user_pool.organizers.id
+}
+
+output "organizer_client_id" {
+  value = aws_cognito_user_pool_client.organizers.id
+}
+
+output "organizer_login_origin" {
+  value = local.organizer_origin
+}

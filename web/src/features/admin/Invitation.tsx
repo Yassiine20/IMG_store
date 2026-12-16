@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react';
 import { localTime } from '../schedule';
 import { Failure, verifyInvite } from '../uploads/api';
-import { request, Unauthorized } from './api';
+import { type Access, InvitationConflict, request, Unauthorized } from './api';
 
 type Invite = { url: string; event: string };
 
-async function loadInvitation(access: string, signal: AbortSignal) {
+async function loadInvitation(access: Access, signal: AbortSignal) {
   const invite = await request<Invite>(access, 'invitation', signal);
   const prefix = location.origin + '/#invite=';
   const token = invite.url.slice(prefix.length);
@@ -17,7 +17,7 @@ async function loadInvitation(access: string, signal: AbortSignal) {
   return { url: invite.url, deadline: new Date(active.uploadDeadline) };
 }
 
-export default function Invitation({ access, logout }: { access: string; logout: () => void }) {
+export default function Invitation({ access, logout }: { access: Access; logout: () => void }) {
   const [invite, setInvite] = useState<Awaited<ReturnType<typeof loadInvitation>>>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -32,6 +32,8 @@ export default function Invitation({ access, logout }: { access: string; logout:
     }).catch(reason => {
       if (controller.signal.aborted) return;
       if (reason instanceof Unauthorized) return logout();
+      if (reason instanceof InvitationConflict) return setError(reason.message);
+      if (reason instanceof Failure && reason.status === 401) return setError('The upload service rejected the saved QR code. Check that both services use the same invitation hash.');
       if (reason instanceof Failure && reason.status === 410) setError('Rehearsal uploads are unavailable. Check the schedule in Settings.');
       else setError('Could not verify the rehearsal invitation. Check the secret, active event and guest API.');
     });

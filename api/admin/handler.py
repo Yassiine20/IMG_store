@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 from uploads.settings import DEFAULTS, read_settings, save_settings
 from uploads.validation import authorize, RequestError
 
-from .auth import authenticate
+from .auth import authenticate, login_config
 from .media import describe, media, notes, stats
 
 
@@ -26,17 +26,18 @@ def response(status, body):
 
 def handler(event, context):
     try:
-        headers = event.get("headers") or {}
-        alias = authenticate(headers.get("authorization", ""))
-        if not alias:
-            return response(401, {"error": "Unauthorized"})
         route = event.get("routeKey")
+        if route == "GET /auth/config":
+            return response(200, login_config())
+        subject = authenticate(event)
+        if not subject:
+            return response(401, {"error": "Unauthorized"})
         if route == "GET /admin/me":
-            result = {"alias": alias}
+            result = {"alias": subject}
             collection = None
         elif route in ("GET /admin/settings", "POST /admin/settings"):
             collection = os.environ["EVENT_PREFIX"]
-            result = read_settings() if route.startswith("GET") else save_settings(event.get("body"), alias)
+            result = read_settings() if route.startswith("GET") else save_settings(event.get("body"), subject)
             result["defaults"] = DEFAULTS
             result["suspended"] = os.environ.get("UPLOADS_ENABLED") == "false"
         elif route == "GET /admin/invitation":
@@ -71,7 +72,7 @@ def handler(event, context):
                 result = describe(*args, data.get("id"), download=True)
             else:
                 return response(404, {"error": "Unknown route"})
-        print(json.dumps({"organizer": alias, "action": route, "event": collection}))
+        print(json.dumps({"organizer": subject, "action": route, "event": collection}))
         return response(200, result)
     except RequestError as error:
         return response(error.status, {"error": str(error)})

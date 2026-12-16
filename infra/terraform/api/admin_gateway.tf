@@ -11,12 +11,15 @@ resource "aws_apigatewayv2_integration" "admin" {
   timeout_milliseconds   = 28000
 }
 
-# The admin handler authenticates before performing any S3 operation.
+# All organizer operations require a scoped Cognito access token.
 resource "aws_apigatewayv2_route" "admin" {
-  for_each  = local.admin_routes
-  api_id    = aws_apigatewayv2_api.uploads.id
-  route_key = each.value
-  target    = "integrations/${aws_apigatewayv2_integration.admin.id}"
+  for_each             = local.admin_routes
+  api_id               = aws_apigatewayv2_api.uploads.id
+  route_key            = each.value
+  authorization_type   = "JWT"
+  authorizer_id        = aws_apigatewayv2_authorizer.organizers.id
+  authorization_scopes = [local.organizer_scope]
+  target               = "integrations/${aws_apigatewayv2_integration.admin.id}"
 }
 
 resource "aws_lambda_permission" "admin" {

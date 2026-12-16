@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { localTime, remaining, utcTime, type Controls, type Messages } from '../schedule';
 import LiveStats from './LiveStats';
-import { request, Unauthorized, type Collection } from './api';
+import { type Access, request, Unauthorized, type Collection } from './api';
 
 type Snapshot = {
   event: Collection;
@@ -31,7 +31,7 @@ function validation(draft: Controls, original: Controls, now: number) {
     return 'Use 1–100 MB for photos and 1–1,000 MB for videos.';
 }
 
-export default function SettingsPanel({ access, logout }: { access: string; logout: () => void }) {
+export default function SettingsPanel({ access, logout }: { access: Access; logout: () => void }) {
   const [saved, setSaved] = useState<Snapshot>();
   const [draft, setDraft] = useState<Controls>();
   const [offset, setOffset] = useState(0);

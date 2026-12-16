@@ -10,12 +10,12 @@ from admin.handler import handler as admin
 from uploads.handler import handler as guest
 from uploads.settings import DEFAULTS, instant, status
 from test_handler import ENV
-from test_admin import HASHES, KEYS
+from test_admin import AUTH_ENV, ORGANIZERS, context
 
 TOKEN = "z" * 43
 
 
-@patch.dict(os.environ, ENV, INVITE_TOKEN_HASH=hashlib.sha256(TOKEN.encode()).hexdigest(), SETTINGS_TABLE="settings", ADMIN_KEY_HASHES=json.dumps(HASHES))
+@patch.dict(os.environ, {**ENV, **AUTH_ENV}, INVITE_TOKEN_HASH=hashlib.sha256(TOKEN.encode()).hexdigest(), SETTINGS_TABLE="settings")
 class SettingsTests(unittest.TestCase):
     def setUp(self):
         db = patch("uploads.settings.database")
@@ -31,9 +31,9 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(params["ExpressionAttributeValues"][":expected"], self.record["revision"])
         self.record = params["Item"]
 
-    def call(self, values=None, key=KEYS[0], revision=0, event="rehearsal", code=200):
+    def call(self, values=None, key=ORGANIZERS[0], revision=0, event="rehearsal", code=200):
         route = "GET" if values is None else "POST"
-        result = admin({"routeKey": route + " /admin/settings", "headers": {"authorization": "Bearer " + key},
+        result = admin({"routeKey": route + " /admin/settings", "requestContext": context(key),
                         "body": json.dumps(dict(values=values, event=event, revision=revision))}, None)
         self.assertEqual(result["statusCode"], code)
         return json.loads(result["body"])
@@ -50,10 +50,10 @@ class SettingsTests(unittest.TestCase):
         self.call(self.controls, key=TOKEN, code=401)
         self.call(self.controls, event="wedding", code=400)
         self.db.put_item.assert_not_called()
-        for revision, key in enumerate(KEYS):
+        for revision, key in enumerate(ORGANIZERS):
             updated = self.call(self.controls, key=key, revision=revision)
             self.assertEqual(updated["revision"], revision + 1)
-            self.assertEqual(self.call()["updatedBy"], str(revision))
+            self.assertEqual(self.call()["updatedBy"], key)
         self.call(self.controls, code=409)
         self.db.put_item.side_effect = ClientError({"Error": {"Code": "ConditionalCheckFailedException"}}, "PutItem")
         self.call(self.controls, revision=3, code=409)

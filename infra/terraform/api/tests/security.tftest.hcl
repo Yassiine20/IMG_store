@@ -3,9 +3,6 @@ mock_provider "archive" {}
 
 run "admin_read_only" {
   command = plan
-  variables {
-    admin_key_hashes = { organizer = sha256("fixture") }
-  }
   assert {
     condition     = contains(local.admin_routes, "GET /admin/invitation") && join(",", local.admin_media_permissions[*].Action) == "s3:ListBucket,s3:GetObject" && local.admin_media_permissions[0].Condition.StringEquals["s3:prefix"] == local.admin_prefixes && length(local.admin_media_permissions[1].Resource) == 2
     error_message = "Admin must support invitations and read-only access scoped to both event prefixes."
@@ -16,21 +13,20 @@ run "admin_read_only" {
   }
 }
 
-run "admin_limit" {
+run "organizer_authentication" {
   command = plan
-  variables {
-    admin_key_hashes = { for name in ["a", "b", "c", "d"] : name => sha256(name) }
+  assert {
+    condition     = alltrue([for route in aws_apigatewayv2_route.admin : route.authorization_type == "JWT" && contains(route.authorization_scopes, "album/admin")])
+    error_message = "Every admin operation requires the organizer scope."
   }
-  expect_failures = [var.admin_key_hashes]
-}
-
-run "guest_key_rejected" {
-  command = plan
-  variables {
-    admin_key_hashes  = { organizer = sha256("shared") }
-    invite_token_hash = sha256("shared")
+  assert {
+    condition     = aws_cognito_user_pool.organizers.mfa_configuration == "ON" && aws_cognito_user_pool.organizers.admin_create_user_config[0].allow_admin_create_user_only && aws_cognito_user_pool.organizers.software_token_mfa_configuration[0].enabled
+    error_message = "Require invited accounts with authenticator MFA."
   }
-  expect_failures = [var.admin_key_hashes]
+  assert {
+    condition     = !aws_cognito_user_pool_client.organizers.generate_secret && one(aws_cognito_user_pool_client.organizers.allowed_oauth_flows) == "code" && one(aws_cognito_user_pool_client.organizers.callback_urls) == "https://example.invalid/admin"
+    error_message = "Use a public authorization-code client with a fixed callback."
+  }
 }
 
 variables {

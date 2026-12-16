@@ -3,7 +3,7 @@
 .qr-panel svg { width:min(100%,320px); height:auto; }
 .qr-panel .album-tools { justify-content:center; margin:18px 0; }
 .qr-panel a { color:#46583b; padding:10px; }
-.organizer .header-note { margin-left:auto; margin-right:16px; }
+.organizer .header-note { overflow-wrap:anywhere; min-width:0; margin-left:auto; margin-right:16px; }
 .organizer h1 { font-size:clamp(40px,5vw,68px); margin:0 auto 0 0; }
 .organizer button,.organizer select,.organizer input {
   font:inherit; color:inherit; border:1px solid #d2d7c8; background:#fffefa; border-radius:8px; padding:11px 15px;
@@ -12,11 +12,11 @@
 .organizer button:disabled { opacity:.48; cursor:default; }
 .organizer button[aria-pressed=true],.organizer .primary { background:#46583b; color:white; }
 .organizer .access-card {
-  max-width:460px; margin:10vh auto; background:#fffefa; border:1px solid #dddcd0;
+  max-width:460px; margin:10vh auto; text-align:center; line-height:1.5; background:#fffefa; border:1px solid #dddcd0;
   padding:clamp(24px,5vw,48px); border-radius:16px; box-shadow:0 16px 50px #3946280a;
 }
 .access-card h1 { font-size:46px; margin-bottom:28px; }
-.access-card input,.access-card button { width:100%; margin:10px 0; }
+.access-card button { width:100%; margin:10px 0; }
 .organizer main { font-size:14px; }
 .album-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:32px 0 20px; }
 .organizer dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:20px; background:#e5ebdc; padding:24px 0; border-radius:12px; }
