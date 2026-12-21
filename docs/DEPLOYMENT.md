@@ -2,6 +2,9 @@
 
 ## Infrastructure in Paris
 
+For the first monitoring rollout, follow [CloudWatch and CloudTrail](MONITORING.md).
+Apply storage before planning the API so the S3 metrics filter ID is available.
+
 One site deploys from `Yassiine20/IMG_store` on `main`. Run the commands below
 from the repository root with Terraform 1.10 or later (below 2.0) and AWS CLI v2
 on your PATH. Use the same AWS account and profile for both tools.
@@ -9,9 +12,9 @@ on your PATH. Use the same AWS account and profile for both tools.
 | Terraform directory | Owns | State |
 | --- | --- | --- |
 | `bootstrap` | Encrypted, versioned state bucket and separate GitHub and rehearsal secret containers | Local, keep a private backup |
-| `storage` | Versioned private uploads bucket, ownership, encryption, public access block and HTTPS policy | S3 key `wedding-qr-album/test/terraform.tfstate` |
+| `storage` | Private uploads, S3 metrics, CloudTrail and private audit storage | S3 key `wedding-qr-album/test/terraform.tfstate` |
 | `hosting` | Amplify app via CloudFormation, production branch and first release | S3 key `wedding-qr-album/hosting/terraform.tfstate` |
-| `api` | Upload signer, HTTP routes and upload CORS | S3 key `wedding-qr-album/api/terraform.tfstate` |
+| `api` | HTTP API, Lambdas, Cognito, settings, CORS, CloudWatch and SNS | S3 key `wedding-qr-album/api/terraform.tfstate` |
 
 The legacy `test` key, bucket name and tag preserve existing uploads in this
 single environment. Only run website teardown in `hosting`. Discard any old
@@ -50,9 +53,9 @@ PutObject and DeleteObject on **each exact state key with .tflock appended**.
 See [S3 locking permissions](https://developer.hashicorp.com/terraform/language/backend/s3).
 The guest signer receives none of these rights. Never bypass locking for
 deployments. Investigate stale locks with the holder before force-unlocking.
-Terraform lifecycle guards protect both buckets and the secret while their
+Terraform lifecycle guards protect the buckets and the secret while their
 declarations remain present. They cannot prevent console deletion or removal
-of their resource blocks. Both buckets keep force_destroy disabled.
+of their resource blocks. All three buckets keep force_destroy disabled.
 
 ## Existing site deployment order
 
@@ -62,13 +65,13 @@ to main, applying Terraform and running live tests are separate actions.
 1. Check the account, back up state and media, verify the current frontend
    origin, and pause concurrent changes. Keep the existing Amplify app and main
    branch. Do not destroy or recreate either during the QR collection period.
-2. Plan storage with locking. With versioning and the account ID output
-   already present, expect no changes during normal operation.
+2. Plan storage with locking. The first monitoring rollout adds a separate audit bucket,
+   regional trail and S3 request metrics.
    Stop on any bucket replacement, deletion, weakened
    protection or unexpected drift. After approved apply verify versioning,
    encryption, public access block, ownership and TLS policy. [Wait 15 minutes
    after first enabling versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/manage-versioning-examples.html)
-   before writes. No old versions expire automatically. Existing objects remain.
+   before writes. Original media versions have no automatic expiration. Audit logs have a separate lifecycle.
 3. Prepare a rehearsal as described below. Plan API again after storage.
    Confirm only rehearsal paths and the intended deadline. After authorization,
    apply the batch API before the new frontend. Single-file clients are
@@ -249,7 +252,8 @@ The test waits for the first policy to expire (default 15 minutes). Use a shorte
 ### Permanent teardown after collection
 
 Set event_file to the active private input file relative to the API root. Remove the API before destroying hosting. The API teardown removes the CORS
-rule and the signer's log group. Stored originals and the bucket remain. After
+rule, API and Lambda logs, alarms, dashboard and email topic. Export required
+logs first. The storage root still owns the originals, S3 metrics and audit trail. After
 rebuilding hosting, apply the API again; it reads the new hosting URL
 automatically. Its endpoint can change.
 

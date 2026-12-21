@@ -33,6 +33,18 @@ def response(status, body):
 
 
 def handler(event, context):
+    # Only include gateway and Lambda identifiers, never the request or response.
+    def audit(**fields):
+        print(
+            json.dumps(
+                {
+                    "requestId": (event.get("requestContext") or {}).get("requestId"),
+                    "lambdaRequestId": getattr(context, "aws_request_id", None),
+                    **fields,
+                }
+            )
+        )
+
     try:
         route = event.get("routeKey")
         if route == "GET /auth/config":
@@ -56,16 +68,19 @@ def handler(event, context):
             result = media_request(storage(), os.environ["UPLOAD_BUCKET"], collection, event)
         else:
             return response(404, {"error": "Unknown route"})
-        print(json.dumps({"organizer": subject, "action": route, "event": collection}))
+        audit(organizer=subject, action=route, event=collection)
         return response(200, result)
     except RequestError as error:
+        if error.status >= 500:
+            audit(failure=error.code)
         return response(error.status, {"error": str(error)})
     except ValueError:
         return response(400, {"error": "Invalid request"})
     except ClientError as error:
         if error.response.get("Error", {}).get("Code") in ("404", "NoSuchKey"):
             return response(404, {"error": "Original unavailable"})
+        audit(failure="StorageUnavailable")
         return response(503, {"error": "Storage unavailable"})
     except Exception as error:
-        print(json.dumps({"failure": type(error).__name__}))
+        audit(failure=type(error).__name__)
         return response(500, {"error": "Dashboard unavailable"})

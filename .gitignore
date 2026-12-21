@@ -20,6 +20,7 @@ plan*
 !/docs/ADMIN.md
 !/docs/UPLOADS.md
 !/docs/DEPLOYMENT.md
+!/docs/MONITORING.md
 __pycache__/
 *.tfplan
 

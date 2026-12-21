@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -68,6 +69,29 @@ class HandlerTests(unittest.TestCase):
         result = handler(event, None)
         self.assertEqual(result["statusCode"], status)
         return json.loads(result["body"]).get("results")
+
+    def test_signing_failure_logs_identifiers_without_guest_data(self):
+        event = {
+            "routeKey": "POST /uploads",
+            "requestContext": {"requestId": "gateway", "http": {"sourceIp": "192.0.2.1"}},
+            "headers": {"authorization": "Bearer " + TOKEN},
+            "body": json.dumps({"senderName": "Guest", "message": "private", "files": [self.file()]}),
+        }
+        with (
+            patch("uploads.handler.authorize_batch", side_effect=RuntimeError("private URL")),
+            patch("builtins.print") as log,
+        ):
+            result = handler(event, SimpleNamespace(aws_request_id="lambda"))
+        self.assertEqual(result["statusCode"], 500)
+        log.assert_called_once()
+        self.assertEqual(
+            json.loads(log.call_args.args[0]),
+            {
+                "requestId": "gateway",
+                "lambdaRequestId": "lambda",
+                "failure": "RuntimeError",
+            },
+        )
 
     def test_guest_validation(self):
         for sender in (

@@ -62,6 +62,17 @@ def authorize_batch(files, settings, name, message):
 
 
 def handler(event, context):
+    def log_failure(code):
+        print(
+            json.dumps(
+                {
+                    "failure": code,
+                    "requestId": (event.get("requestContext") or {}).get("requestId"),
+                    "lambdaRequestId": getattr(context, "aws_request_id", None),
+                }
+            )
+        )
+
     try:
         settings = load_config()
         route = event.get("routeKey")
@@ -84,13 +95,11 @@ def handler(event, context):
         files, name, message = parse_batch(event, settings.batch_size)
         return response(200, {"results": authorize_batch(files, settings, name, message)})
     except RequestError as error:
+        if error.status >= 500:
+            log_failure(error.code)
         return response(error.status, {"error": {"code": error.code, "message": str(error)}})
     except Exception as error:
-        print(
-            json.dumps(
-                {"failure": type(error).__name__, "requestId": getattr(context, "aws_request_id", None)}
-            )
-        )
+        log_failure(type(error).__name__)
         if event.get("routeKey") == "POST /invite/verify":
             return response(503, {"error": {"code": "VERIFY_UNAVAILABLE"}})
         return response(500, {"error": {"code": "SIGNING_FAILED", "message": "Please try again."}})

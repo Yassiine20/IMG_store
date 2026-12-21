@@ -102,6 +102,7 @@ after printing the response. It does not start a server for Vite.
 
 - [Organizer access](docs/ADMIN.md) covers Cognito setup, sign-in and removing access.
 - [Guest uploads and backups](docs/UPLOADS.md) covers the API contract, upload suspension and media recovery.
+- [Monitoring and audit logs](docs/MONITORING.md) covers the CloudWatch dashboard, email alerts and CloudTrail rollout.
 - [Deployment and recovery](docs/DEPLOYMENT.md) covers Amplify, Terraform, live rehearsal and state recovery.
 
 Terraform operations and the live AWS rehearsal are separate from `npm test` and `npm run check`.

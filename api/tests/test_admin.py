@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from admin.handler import handler
@@ -98,6 +99,51 @@ class AdminTests(unittest.TestCase):
         for body in (None, [], "x" * 513):
             self.call("POST /admin/media/download", status=400, body=body, event="wedding")
         self.client.head_object.assert_not_called()
+
+    def test_organizer_audit_only_contains_identifiers_and_action(self):
+        event = {
+            "routeKey": "GET /admin/me",
+            "requestContext": {**context(ORGANIZERS[0]), "requestId": "gateway"},
+            "headers": {"authorization": "Bearer private-token"},
+            "queryStringParameters": {"url": "private-url"},
+            "body": "private message",
+        }
+        with patch("builtins.print") as log:
+            result = handler(event, SimpleNamespace(aws_request_id="lambda"))
+        self.assertEqual(result["statusCode"], 200)
+        log.assert_called_once()
+        self.assertEqual(
+            json.loads(log.call_args.args[0]),
+            {
+                "requestId": "gateway",
+                "lambdaRequestId": "lambda",
+                "organizer": ORGANIZERS[0],
+                "action": "GET /admin/me",
+                "event": None,
+            },
+        )
+
+    def test_admin_exception_does_not_log_exception_text(self):
+        event = {
+            "routeKey": "GET /admin/invitation",
+            "requestContext": {**context(ORGANIZERS[0]), "requestId": "gateway"},
+        }
+        with (
+            patch.dict(os.environ, EVENT_PREFIX="rehearsal"),
+            patch("admin.handler.invitation", side_effect=RuntimeError("private invitation")),
+            patch("builtins.print") as log,
+        ):
+            result = handler(event, SimpleNamespace(aws_request_id="lambda"))
+        self.assertEqual(result["statusCode"], 500)
+        log.assert_called_once()
+        self.assertEqual(
+            json.loads(log.call_args.args[0]),
+            {
+                "requestId": "gateway",
+                "lambdaRequestId": "lambda",
+                "failure": "RuntimeError",
+            },
+        )
 
     def test_authentication(self):
         for subject in ORGANIZERS:
