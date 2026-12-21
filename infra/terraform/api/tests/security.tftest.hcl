@@ -30,6 +30,7 @@ run "organizer_authentication" {
 }
 
 variables {
+  alert_emails      = []
   invite_token_hash = "0000000000000000000000000000000000000000000000000000000000000000"
   upload_deadline   = "2099-01-01T00:00:00Z"
 }
@@ -48,9 +49,10 @@ override_data {
   target = data.terraform_remote_state.storage
   values = {
     outputs = {
-      uploads_account_id  = "123456789012"
-      uploads_bucket_name = "test-uploads"
-      uploads_bucket_arn  = "arn:aws:s3:::test-uploads"
+      uploads_account_id   = "123456789012"
+      uploads_bucket_name  = "test-uploads"
+      uploads_bucket_arn   = "arn:aws:s3:::test-uploads"
+      originals_metrics_id = "album-originals"
     }
   }
 }
@@ -156,4 +158,131 @@ run "wedding_keeps_rehearsal" {
     condition     = length(aws_dynamodb_table_item.initial) == 2
     error_message = "Activating wedding must retain the rehearsal settings."
   }
+}
+
+override_data {
+  target = data.aws_region.current
+  values = { region = "eu-west-3" }
+}
+
+override_resource {
+  target          = aws_apigatewayv2_api.uploads
+  override_during = plan
+  values          = { id = "mockapi" }
+}
+
+override_resource {
+  target          = aws_sns_topic.alerts
+  override_during = plan
+  values          = { arn = "arn:aws:sns:eu-west-3:123456789012:wedding-album-alerts" }
+}
+
+override_resource {
+  target          = aws_cloudwatch_log_group.gateway
+  override_during = plan
+  values          = { arn = "arn:aws:logs:eu-west-3:123456789012:log-group:/aws/apigateway/wedding-uploads" }
+}
+
+run "minimal_access_logs" {
+  command = plan
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.signer.retention_in_days == 14 &&
+      aws_cloudwatch_log_group.admin.retention_in_days == 14 &&
+      aws_cloudwatch_log_group.gateway.retention_in_days == 14 &&
+      one(aws_apigatewayv2_stage.live.access_log_settings).destination_arn == aws_cloudwatch_log_group.gateway.arn &&
+      jsondecode(one(aws_apigatewayv2_stage.live.access_log_settings).format) == {
+        requestId          = "$context.requestId"
+        requestTimeEpoch   = "$context.requestTimeEpoch"
+        route              = "$context.routeKey"
+        status             = "$context.status"
+        responseLatency    = "$context.responseLatency"
+        integrationLatency = "$context.integrationLatency"
+        lambdaRequestId    = "$context.integration.requestId"
+      }
+    )
+    error_message = "Access logs must only contain approved request identifiers, timing, route and status."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_log_metric_filter.gateway_throttles.pattern == "{ $.status = \"429\" }" &&
+      aws_cloudwatch_log_metric_filter.gateway_throttles.log_group_name == aws_cloudwatch_log_group.gateway.name &&
+      one(aws_cloudwatch_log_metric_filter.gateway_throttles.metric_transformation).name == aws_cloudwatch_metric_alarm.album["api-throttles"].metric_name &&
+      one(aws_cloudwatch_log_metric_filter.gateway_throttles.metric_transformation).namespace == aws_cloudwatch_metric_alarm.album["api-throttles"].namespace
+    )
+    error_message = "Only HTTP 429 responses should count towards the API throttle alarm."
+  }
+}
+
+run "monitoring" {
+  command = plan
+  assert {
+    condition = (
+      length(aws_sns_topic_subscription.email) == 0 &&
+      { for key, alarm in aws_cloudwatch_metric_alarm.album : key => alarm.threshold } == {
+        api-errors               = 3
+        api-throttles            = 10
+        signer-errors            = 2
+        signer-throttles         = 1
+        admin-errors             = 2
+        admin-throttles          = 1
+        settings-read-throttles  = 1
+        settings-write-throttles = 1
+        s3-client-errors         = 10
+        s3-server-errors         = 2
+      } &&
+      alltrue([for alarm in aws_cloudwatch_metric_alarm.album :
+        alarm.treat_missing_data == "notBreaching" && alarm.period == 300 &&
+        alarm.statistic == "Sum" && alarm.evaluation_periods == 1 &&
+        alarm.comparison_operator == "GreaterThanOrEqualToThreshold" &&
+        one(alarm.alarm_actions) == aws_sns_topic.alerts.arn && one(alarm.ok_actions) == aws_sns_topic.alerts.arn
+      ])
+    )
+    error_message = "Use the agreed five-minute thresholds with failure and recovery notifications."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.album["api-errors"].dimensions["ApiId"] == "mockapi" &&
+      aws_cloudwatch_metric_alarm.album["api-errors"].metric_name == "5xx" &&
+      aws_cloudwatch_metric_alarm.album["signer-errors"].dimensions["FunctionName"] == local.function_name &&
+      aws_cloudwatch_metric_alarm.album["admin-errors"].dimensions["FunctionName"] == local.admin_name &&
+      aws_cloudwatch_metric_alarm.album["settings-read-throttles"].dimensions["TableName"] == aws_dynamodb_table.settings.name &&
+      aws_cloudwatch_metric_alarm.album["s3-server-errors"].dimensions["FilterId"] == "album-originals" &&
+      aws_cloudwatch_metric_alarm.album["s3-client-errors"].dimensions["BucketName"] == "test-uploads" &&
+      length(jsondecode(aws_cloudwatch_dashboard.album.dashboard_body).widgets) == 10 &&
+      alltrue([for w in jsondecode(aws_cloudwatch_dashboard.album.dashboard_body).widgets :
+        w.properties.region == "eu-west-3" && w.properties.period == 300
+      ])
+    )
+    error_message = "Monitor this API, both Lambda functions, the settings table and the originals filter in Paris."
+  }
+}
+
+run "restricted_notifications" {
+  command = plan
+  variables {
+    alert_emails = ["organizer@example.invalid"]
+  }
+  assert {
+    condition = (
+      one(aws_sns_topic_subscription.email).protocol == "email" &&
+      one(aws_sns_topic_subscription.email).topic_arn == aws_sns_topic.alerts.arn &&
+      jsondecode(aws_sns_topic_policy.alerts.policy).Statement[0].Principal.Service == "cloudwatch.amazonaws.com" &&
+      jsondecode(aws_sns_topic_policy.alerts.policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "123456789012" &&
+      toset(jsondecode(aws_sns_topic_policy.alerts.policy).Statement[0].Condition.ArnEquals["aws:SourceArn"]) == toset([
+        for a in aws_cloudwatch_metric_alarm.album : "arn:aws:cloudwatch:eu-west-3:123456789012:alarm:${a.alarm_name}"
+      ]) &&
+      jsondecode(aws_sns_topic_policy.alerts.policy).Statement[1].Effect == "Deny" &&
+      jsondecode(aws_sns_topic_policy.alerts.policy).Statement[1].Condition.ArnNotEquals["aws:SourceArn"] == jsondecode(aws_sns_topic_policy.alerts.policy).Statement[0].Condition.ArnEquals["aws:SourceArn"]
+    )
+    error_message = "Limit alert publishing to this account's album alarms."
+  }
+}
+
+run "reject_bad_email" {
+  command = plan
+  variables {
+    alert_emails = ["invalid-address"]
+  }
+  expect_failures = [var.alert_emails]
 }

@@ -74,3 +74,19 @@ variable "uploads_enabled" {
   default     = true
   nullable    = false
 }
+
+variable "alert_emails" {
+  description = "Private SNS recipients. Each owner must confirm their subscription. Empty disables email delivery."
+  type        = list(string)
+  default     = []
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition = (
+      length(distinct(var.alert_emails)) == length(var.alert_emails) &&
+      alltrue([for email in var.alert_emails : can(regex("^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$", email))])
+    )
+    error_message = "Use distinct email addresses without spaces."
+  }
+}

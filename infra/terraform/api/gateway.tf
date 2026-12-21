@@ -61,6 +61,11 @@ resource "aws_apigatewayv2_stage" "live" {
   api_id      = aws_apigatewayv2_api.uploads.id
   name        = "$default"
   auto_deploy = true
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.gateway.arn
+    format          = jsonencode(local.gateway_log_fields)
+  }
+
   dynamic "route_settings" {
     for_each = aws_apigatewayv2_route.admin
     content {

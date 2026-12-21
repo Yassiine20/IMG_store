@@ -18,3 +18,19 @@ output "organizer_client_id" {
 output "organizer_login_origin" {
   value = local.organizer_origin
 }
+
+output "dashboard_url" {
+  value = "https://${data.aws_region.current.region}.console.aws.amazon.com/cloudwatch/home?region=${data.aws_region.current.region}#dashboards:name=${aws_cloudwatch_dashboard.album.dashboard_name}"
+}
+
+output "log_group_names" {
+  value = {
+    gateway = aws_cloudwatch_log_group.gateway.name
+    signer  = aws_cloudwatch_log_group.signer.name
+    admin   = aws_cloudwatch_log_group.admin.name
+  }
+}
+
+output "alerts_topic_arn" {
+  value = aws_sns_topic.alerts.arn
+}
