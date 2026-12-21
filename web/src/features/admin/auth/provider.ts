@@ -31,7 +31,7 @@ export async function provider() {
       token_endpoint: origin + '/oauth2/token',
       revocation_endpoint: origin + '/oauth2/revoke',
     },
-    // Only the short-lived PKCE transaction survives the top-level redirect.
+    // PKCE transaction state survives the redirect. Tokens stay in memory.
     stateStore: new WebStorageStateStore({ store: sessionStorage, prefix: 'album.oidc.' }),
     userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
     loadUserInfo: false,
@@ -43,8 +43,16 @@ export async function provider() {
   return { manager, origin };
 }
 
-export async function signIn() {
+export type ResumeHint = { subject: string; until: number };
+
+export async function signIn(resume?: ResumeHint) {
   const { manager } = await provider();
   await manager.clearStaleState();
-  await manager.signinRedirect({ prompt: 'login', nonce: crypto.randomUUID() });
+  await manager.signinRedirect({
+    prompt: resume ? 'none' : 'login',
+    nonce: crypto.randomUUID(),
+    // oidc-client-ts associates this with the local PKCE transaction.
+    state: resume,
+    redirectMethod: resume ? 'replace' : 'assign',
+  });
 }

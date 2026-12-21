@@ -1,9 +1,35 @@
 import type { User } from 'oidc-client-ts';
 import { request } from '../api';
-import { provider, redirect } from './provider';
+import { provider, redirect, signIn, type ResumeHint } from './provider';
 import { SignInError, Unauthorized, exchangeError } from './errors';
 
 const idleLimit = 30 * 60 * 1000;
+const resumeKey = 'album.admin.resume';
+
+function validHint(value: unknown): value is ResumeHint {
+  const hint = value as Partial<ResumeHint> | null;
+  const now = Date.now();
+  return (
+    typeof hint?.subject === 'string' &&
+    !!hint.subject &&
+    typeof hint.until === 'number' &&
+    hint.until > now &&
+    hint.until <= now + idleLimit
+  );
+}
+
+function takeHint(): ResumeHint | undefined {
+  try {
+    const raw = sessionStorage.getItem(resumeKey);
+    sessionStorage.removeItem(resumeKey);
+    if (!raw) return;
+    const hint: unknown = JSON.parse(raw);
+    if (validHint(hint)) return hint;
+  } catch {
+    // Missing or unavailable tab storage requires an interactive login.
+  }
+}
+
 async function finish(url: string) {
   const { manager, origin } = await provider().catch(() => {
     throw new SignInError('Could not load the sign-in configuration. (LOGIN-CONFIG)');
@@ -14,14 +40,32 @@ async function finish(url: string) {
   } catch (error) {
     throw exchangeError(error);
   }
-  let until = Date.now() + idleLimit;
+  const resume = user.state;
+  if (resume != null && (!validHint(resume) || resume.subject !== user.profile.sub)) {
+    await manager.removeUser();
+    throw new SignInError('Your previous session is no longer available. Please sign in again.');
+  }
+  let until = resume?.until ?? Date.now() + idleLimit;
+  let savedUntil = 0;
+  function remember() {
+    // Avoid synchronous storage writes on every scroll event.
+    if (until - savedUntil < 1000) return;
+    try {
+      sessionStorage.setItem(resumeKey, JSON.stringify({ subject: user.profile.sub, until }));
+      savedUntil = until;
+    } catch {
+      // The current in-memory session still works without reload support.
+    }
+  }
   let renewal: Promise<User | null> | undefined;
   let ended = false;
   function active() {
     return !ended && Date.now() < until;
   }
   function activity() {
-    if (active()) until = Date.now() + idleLimit;
+    if (!active()) return;
+    until = Date.now() + idleLimit;
+    remember();
   }
 
   async function access() {
@@ -46,6 +90,7 @@ async function finish(url: string) {
   async function end() {
     if (ended) return;
     ended = true;
+    takeHint();
     try {
       await renewal?.catch(() => null);
       await manager.revokeTokens(['refresh_token']);
@@ -63,6 +108,8 @@ async function finish(url: string) {
     const { alias } = await request<{ alias: string }>(access, 'me');
     if (!alias || alias !== user.profile.sub)
       throw new SignInError('The account returned by the album did not match your sign-in. (ADMIN-IDENTITY)');
+    if (!active()) throw new Unauthorized('Sign in again.');
+    remember();
     return { access, activity, active, end, label: user.profile.email || 'Organizer' };
   } catch (error) {
     await manager.removeUser();
@@ -74,10 +121,16 @@ async function finish(url: string) {
 
 export type Session = Awaited<ReturnType<typeof finish>>;
 
-// Consume the callback once, even under React StrictMode. Strip query data before fetching.
-export function takeCallback() {
+// Consume either the callback or the reload hint synchronously, including under StrictMode.
+export function startSession() {
   const url = new URL(location.href);
-  if (!url.searchParams.has('code') && !url.searchParams.has('error')) return;
-  history.replaceState(null, '', '/admin');
-  return finish(url.href);
+  const hint = takeHint();
+  if (url.searchParams.has('code') || url.searchParams.has('error')) {
+    history.replaceState(null, '', '/admin');
+    return finish(url.href);
+  }
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  if (hint && navigation?.type === 'reload') {
+    return signIn(hint).then(() => undefined);
+  }
 }

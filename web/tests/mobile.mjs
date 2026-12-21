@@ -55,6 +55,10 @@ for (const [engine, device] of [
     const page = await browser.newPage(devices[device]);
     page.setDefaultTimeout(20000);
     let settingsReads = 0;
+    let silentAttempts = 0;
+    let cookieActive = false;
+    let account = 'organizer';
+    let accountChecks = 0;
     const provider = {
       origin: 'https://wedding-album-00000000000000000000.auth.eu-west-3.amazoncognito.com',
       issuer: 'https://cognito-idp.eu-west-3.amazonaws.com/eu-west-3_fixture',
@@ -85,7 +89,17 @@ for (const [engine, device] of [
         assert.equal(params.get('response_type'), 'code');
         assert.equal(params.get('redirect_uri'), origin + '/admin');
         assert.equal(params.get('code_challenge_method'), 'S256');
-        assert.equal(params.get('prompt'), 'login');
+        if (params.get('prompt') === 'none') {
+          silentAttempts++;
+          if (!cookieActive)
+            return redirect(
+              route,
+              origin + '/admin?error=login_required&state=' + encodeURIComponent(params.get('state'))
+            );
+        } else {
+          assert.equal(params.get('prompt'), 'login');
+          cookieActive = true;
+        }
         assert.ok(params.get('scope').split(' ').includes('album/admin'));
         challenge = params.get('code_challenge');
         nonce = params.get('nonce');
@@ -109,7 +123,7 @@ for (const [engine, device] of [
         }
         accessToken = 'access-fixture-' + exchanges + '-' + refreshes;
         const claims = {
-          sub: 'organizer',
+          sub: account,
           email: 'admin@example.invalid',
           iss: provider.issuer,
           aud: provider.clientId,
@@ -132,6 +146,7 @@ for (const [engine, device] of [
         return route.fulfill({ headers, json: {} });
       }
       assert.equal(url.pathname, '/logout');
+      cookieActive = false;
       assert.equal(params.get('logout_uri'), origin + '/admin');
       return redirect(route, origin + '/admin');
     });
@@ -182,7 +197,10 @@ for (const [engine, device] of [
             status: 401,
             json: { code: 'ORGANIZER_CONTEXT_REJECTED', error: 'private-fixture-error' },
           });
-        if (path.endsWith('/me')) return reply({ json: { alias: 'organizer' } });
+        if (path.endsWith('/me')) {
+          accountChecks++;
+          return reply({ json: { alias: account } });
+        }
         if (path.endsWith('/invitation') && mismatch)
           return reply({ status: 409, json: { error: 'Invitation does not match the rehearsal' } });
         if (path.endsWith('/invitation')) return reply({ json: { event: 'rehearsal', url: invitation } });
@@ -384,13 +402,43 @@ for (const [engine, device] of [
       /private-fixture-error|access-fixture|refresh-fixture/
     );
     rejectIdentity = false;
-    const login = async () => {
-      await page.getByText('Sign in securely', { exact: true }).click();
+    const expectGallery = async () => {
       await page.getByText('rehearsal.jpg').waitFor();
       assert.equal(page.url(), origin + '/admin');
       const storage = await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
-      assert.doesNotMatch(storage, /access-fixture|refresh-fixture|code_verifier/);
+      assert.doesNotMatch(storage, /access-fixture|refresh-fixture|code_verifier|id_token|admin@example/);
     };
+    const login = async () => {
+      await page.getByText('Sign in securely', { exact: true }).click();
+      await expectGallery();
+    };
+    const hint = () => page.evaluate(() => sessionStorage.getItem('album.admin.resume'));
+    assert.equal(await hint(), null);
+    await login();
+    const beforeRefresh = await hint();
+    assert.ok(beforeRefresh);
+    await page.reload();
+    await expectGallery();
+    assert.equal(silentAttempts, 1);
+    assert.equal(accountChecks, 2);
+    assert.equal(await hint(), beforeRefresh);
+
+    // A different managed-login account must never replace the original organizer on refresh.
+    account = 'other-organizer';
+    await page.reload();
+    await page.getByText(/previous session is no longer available/).waitFor();
+    assert.equal(await hint(), null);
+    assert.equal(accountChecks, 2);
+    account = 'organizer';
+    await login();
+    cookieActive = false;
+    await page.reload();
+    await page.getByText(/LOGIN-EXPIRED/).waitFor();
+    assert.equal(await hint(), null);
+    await page.reload();
+    await page.getByText('Sign in securely', { exact: true }).waitFor();
+    assert.equal(silentAttempts, 3);
+
     await login();
     await page.clock.install();
     await page.clock.fastForward(855000);
@@ -463,6 +511,7 @@ for (const [engine, device] of [
     await page.clock.fastForward(1801000);
     await page.getByText('Sign in securely', { exact: true }).waitFor();
     assert.equal(revocations, 1);
+    assert.equal(await hint(), null);
     await login();
     mismatch = true;
     await page.getByText('Invitation', { exact: true }).click();
@@ -478,6 +527,10 @@ for (const [engine, device] of [
     await page.getByText('Sign out').click();
     await page.getByText('Sign in securely', { exact: true }).waitFor();
     assert.equal(revocations, 2);
+    assert.equal(await hint(), null);
+    await page.reload();
+    await page.getByText('Sign in securely', { exact: true }).waitFor();
+    assert.equal(silentAttempts, 3);
     posted = false;
     await page.goto(decoded);
     await page.getByText(/Videos up to/).waitFor();

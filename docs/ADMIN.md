@@ -123,11 +123,19 @@ retry it with the new build and keep the protected API in place.
 
 ## Sessions and removing access
 
-The browser stores tokens in memory. Only short-lived OAuth transaction state
-including the PKCE verifier uses session storage. Reloading clears the dashboard
-session. Access tokens last 15 minutes and refresh tokens last eight hours.
-Thirty minutes without activity signs the organizer out. Sign-out attempts to
-revoke the refresh token and redirects through [Cognito logout](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html).
+Refreshing `/admin` in the same tab briefly redirects through Cognito and returns
+to the gallery. The browser keeps tokens in memory. Tab storage holds the
+short-lived PKCE transaction and a hint containing the organizer's subject ID and
+idle deadline. The hint permits one [silent sign-in attempt](https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html)
+with `prompt=none`. The dashboard opens only after the same account returns and
+`/admin/me` accepts its fresh token. Opening a new tab requires interactive sign-in.
+
+The [Cognito managed login cookie](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-refresh-token.html)
+lasts one hour. After it expires, refreshing requires signing in again. An open
+dashboard can renew 15-minute access tokens using its eight-hour refresh token.
+Reloading does not reset the 30-minute inactivity deadline. Sign-out clears the
+hint, attempts to revoke the current refresh token and redirects through
+[Cognito logout](https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html).
 A disconnected browser may be unable to finish those requests.
 
 To remove access, disable the individual account. Recheck the email first.

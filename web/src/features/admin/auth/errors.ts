@@ -4,6 +4,8 @@ export class Unauthorized extends ApiError {}
 export class SignInError extends ApiError {}
 export function exchangeError(error: unknown) {
   // Classify locally. Raw OAuth errors may contain sensitive callback data.
+  if (error && typeof error === 'object' && 'error' in error && error.error === 'login_required')
+    return new SignInError('Your sign-in session expired. Please sign in again. (LOGIN-EXPIRED)');
   if (
     error instanceof Error &&
     /No matching state|No state in response|State does not match/.test(error.message)

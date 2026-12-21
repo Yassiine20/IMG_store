@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SignInError } from '../auth/errors';
 import { signIn } from '../auth/provider';
-import { takeCallback, type Session } from '../auth/session';
+import { startSession, type Session } from '../auth/session';
 
 export function useAdminSession() {
   const [session, setSession] = useState<Session>();
@@ -9,7 +9,7 @@ export function useAdminSession() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const callback = takeCallback();
+    const callback = startSession();
     if (!callback) return;
     setBusy(true);
     callback
