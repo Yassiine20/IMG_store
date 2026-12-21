@@ -9,12 +9,17 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jsqr": "^1.4.0",
     "playwright": "^1.66.0",
+    "prettier": "^3.10.3",
     "typescript": "^5.8.3",
+    "typescript-eslint": "^8.76.0",
     "vite": "^7.0.0"
   },
   "engines": {
@@ -23,9 +28,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test web/tests/*.test.mjs",
     "dev": "vite web --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build web",
-    "preview": "vite preview web --host 0.0.0.0"
+    "build": "tsc -p web/tsconfig.json && vite build web",
+    "preview": "vite preview web --host 0.0.0.0",
+    "test": "node --test web/tests/*.test.mjs && PYTHONPATH=api .venv/bin/python -m unittest discover -s api/tests && node web/tests/mobile.mjs",
+    "lint": "(cd web && eslint src vite.config.ts) && .venv/bin/ruff check --isolated --no-cache --target-version py39 --line-length 110 --select E4,E7,E9,F,I,B api",
+    "format": "prettier --write web/src web/tests web/vite.config.ts web/eslint.config.js && .venv/bin/ruff format --isolated --no-cache --target-version py39 --line-length 110 api",
+    "check": "npm run lint && prettier --check web/src web/tests web/vite.config.ts web/eslint.config.js && .venv/bin/ruff format --isolated --no-cache --target-version py39 --line-length 110 --check api && npm test && npm run build"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "printWidth": 110,
+    "trailingComma": "es5"
   }
 }

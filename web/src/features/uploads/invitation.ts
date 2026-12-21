@@ -1,13 +1,21 @@
 const key = 'wedding-invite';
 
 export function forgetInvite() {
-  try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    /* Storage is optional. */
+  }
 }
 
 export function readInvite() {
   const params = new URLSearchParams(location.hash.slice(1));
   if (!params.has('invite')) {
-    try { return sessionStorage.getItem(key); } catch { return null; }
+    try {
+      return sessionStorage.getItem(key);
+    } catch {
+      return null;
+    }
   }
   const token = params.get('invite')!;
   history.replaceState(history.state, '', location.pathname + location.search);
@@ -17,5 +25,9 @@ export function readInvite() {
 }
 
 export function rememberInvite(token: string) {
-  try { sessionStorage.setItem(key, token); } catch { /* Remains in memory. */ }
+  try {
+    sessionStorage.setItem(key, token);
+  } catch {
+    /* Remains in memory. */
+  }
 }

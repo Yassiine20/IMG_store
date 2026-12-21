@@ -12,8 +12,14 @@ export type Controls = {
 };
 
 const tunis = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Africa/Tunis', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  timeZone: 'Africa/Tunis',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
 });
 
 export function localTime(iso: string) {
@@ -32,6 +38,10 @@ export function utcTime(local: string) {
 export function remaining(target: string, now: number) {
   const seconds = Math.max(0, Math.ceil((Date.parse(target) - now) / 1000));
   const units = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60];
-  return (seconds >= 86400 ? Math.floor(seconds / 86400) + 'd ' : '') +
-    units.map(n => String(n).padStart(2, '0')).join(':');
+  return (
+    (seconds >= 86400 ? Math.floor(seconds / 86400) + 'd ' : '') +
+    units.map((n) => String(n).padStart(2, '0')).join(':')
+  );
 }
+
+export const display = (iso: string) => localTime(iso).replace('T', ' ');

@@ -9,16 +9,24 @@ from unittest.mock import patch
 from admin.handler import handler
 
 ORGANIZERS = ["organizer-1", "organizer-2", "organizer-3"]
-AUTH_ENV = dict(ORGANIZER_ISSUER="https://cognito-idp.eu-west-3.amazonaws.com/eu-west-3_fixture",
-                ORGANIZER_CLIENT_ID="fixtureclient", ORGANIZER_SCOPE="album/admin",
-                ORGANIZER_ORIGIN="https://wedding-album-00000000000000000000.auth.eu-west-3.amazoncognito.com")
+AUTH_ENV = dict(
+    ORGANIZER_ISSUER="https://cognito-idp.eu-west-3.amazonaws.com/eu-west-3_fixture",
+    ORGANIZER_CLIENT_ID="fixtureclient",
+    ORGANIZER_SCOPE="album/admin",
+    ORGANIZER_ORIGIN="https://wedding-album-00000000000000000000.auth.eu-west-3.amazoncognito.com",
+)
 
 
 def context(subject):
     if subject not in ORGANIZERS:
         return {}
-    claims = dict(sub=subject, token_use="access", exp="4102444800",
-                  iss=AUTH_ENV["ORGANIZER_ISSUER"], client_id=AUTH_ENV["ORGANIZER_CLIENT_ID"])
+    claims = dict(
+        sub=subject,
+        token_use="access",
+        exp="4102444800",
+        iss=AUTH_ENV["ORGANIZER_ISSUER"],
+        client_id=AUTH_ENV["ORGANIZER_CLIENT_ID"],
+    )
     return {"authorizer": {"jwt": {"claims": claims, "scopes": ["openid", "album/admin"]}}}
 
 
@@ -35,47 +43,85 @@ class AdminTests(unittest.TestCase):
         self.addCleanup(mock.stop)
         self.client = self.storage.return_value
         self.client.head_object.return_value = {
-            "Metadata": {"original-filename": "First%20dance.jpg"}, "ContentLength": 10,
-            "LastModified": datetime.now(timezone.utc)}
+            "Metadata": {"original-filename": "First%20dance.jpg"},
+            "ContentLength": 10,
+            "LastModified": datetime.now(timezone.utc),
+        }
         self.client.generate_presigned_url.return_value = "https://example.invalid"
 
     def call(self, route, key=ORGANIZERS[0], status=200, body=None, **query):
-        result = handler({"routeKey": route, "requestContext": context(key),
-                          "queryStringParameters": query, "body": json.dumps(body)}, None)
+        result = handler(
+            {
+                "routeKey": route,
+                "requestContext": context(key),
+                "queryStringParameters": query,
+                "body": json.dumps(body),
+            },
+            None,
+        )
         self.assertEqual(result["statusCode"], status)
         self.assertIn("no-store", result["headers"]["cache-control"])
         return json.loads(result["body"])
 
-    @patch.dict(os.environ, EVENT_PREFIX="rehearsal", REHEARSAL_SECRET_ARN="fixture",
-                FRONTEND_ORIGIN="https://example.invalid",
-                INVITE_TOKEN_HASH=hashlib.sha256(b"z"*43).hexdigest())
-    @patch("admin.handler.boto3.client")
+    @patch.dict(
+        os.environ,
+        EVENT_PREFIX="rehearsal",
+        REHEARSAL_SECRET_ARN="fixture",
+        FRONTEND_ORIGIN="https://example.invalid",
+        INVITE_TOKEN_HASH=hashlib.sha256(b"z" * 43).hexdigest(),
+    )
+    @patch("admin.invitation.boto3.client")
     def test_invitation(self, client):
         route = "GET /admin/invitation"
-        token = "z"*43
+        token = "z" * 43
         self.call(route, token, 401)
         with patch.dict(os.environ, EVENT_PREFIX="wedding"):
             self.call(route, status=409)
         client.assert_not_called()
         secret = client.return_value.get_secret_value
-        secret.return_value = {"SecretString": "b"*43}
+        secret.return_value = {"SecretString": "b" * 43}
         self.call(route, status=409)
         secret.return_value = {"SecretString": token + "\n"}
         for key in ORGANIZERS:
-            self.assertEqual(self.call(route, key), {
-                "url": "https://example.invalid/#invite=" + token, "event": "rehearsal"})
+            self.assertEqual(
+                self.call(route, key),
+                {"url": "https://example.invalid/#invite=" + token, "event": "rehearsal"},
+            )
         secret.assert_called_with(SecretId="fixture", VersionStage="AWSCURRENT")
         self.storage.assert_not_called()
+
+    def test_unknown_route_never_accesses_storage(self):
+        self.call("GET /admin/unknown", status=404, event="wedding")
+        self.storage.assert_not_called()
+
+    def test_malformed_download(self):
+        for body in (None, [], "x" * 513):
+            self.call("POST /admin/media/download", status=400, body=body, event="wedding")
+        self.client.head_object.assert_not_called()
 
     def test_authentication(self):
         for subject in ORGANIZERS:
             self.assertEqual(self.call("GET /admin/me", subject), {"alias": subject})
-        for route in ("GET /admin/me", "GET /admin/stats", "GET /admin/media", "POST /admin/media/download",
-                      "GET /admin/invitation", "GET /admin/settings", "POST /admin/settings"):
-            result = handler({"routeKey": route, "headers": {"authorization": "Bearer " + "a"*43}}, None)
+        for route in (
+            "GET /admin/me",
+            "GET /admin/stats",
+            "GET /admin/media",
+            "POST /admin/media/download",
+            "GET /admin/invitation",
+            "GET /admin/settings",
+            "POST /admin/settings",
+        ):
+            result = handler({"routeKey": route, "headers": {"authorization": "Bearer " + "a" * 43}}, None)
             self.assertEqual(result["statusCode"], 401)
-        for override in (dict(token_use="id"), dict(client_id="other"), dict(iss="other"),
-                         dict(exp="1"), dict(exp="bad"), dict(sub=""), dict(sub=None)):
+        for override in (
+            dict(token_use="id"),
+            dict(client_id="other"),
+            dict(iss="other"),
+            dict(exp="1"),
+            dict(exp="bad"),
+            dict(sub=""),
+            dict(sub=None),
+        ):
             ctx = context(ORGANIZERS[0])
             ctx["authorizer"]["jwt"]["claims"].update(override)
             result = handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)
@@ -83,7 +129,9 @@ class AdminTests(unittest.TestCase):
         for scopes in ([], ["openid"], "album/admin", None):
             ctx = context(ORGANIZERS[0])
             ctx["authorizer"]["jwt"]["scopes"] = scopes
-            self.assertEqual(handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)["statusCode"], 401)
+            self.assertEqual(
+                handler({"routeKey": "GET /admin/me", "requestContext": ctx}, None)["statusCode"], 401
+            )
         self.storage.assert_not_called()
 
     def test_verified_scope_claim_and_numeric_expiry(self):
@@ -108,8 +156,15 @@ class AdminTests(unittest.TestCase):
 
     def test_login_metadata_only(self):
         data = self.call("GET /auth/config", key=None)
-        self.assertEqual(data, {"issuer": AUTH_ENV["ORGANIZER_ISSUER"], "clientId": "fixtureclient",
-                                "origin": AUTH_ENV["ORGANIZER_ORIGIN"], "scope": "album/admin"})
+        self.assertEqual(
+            data,
+            {
+                "issuer": AUTH_ENV["ORGANIZER_ISSUER"],
+                "clientId": "fixtureclient",
+                "origin": AUTH_ENV["ORGANIZER_ORIGIN"],
+                "scope": "album/admin",
+            },
+        )
         self.storage.assert_not_called()
 
     def test_scope_and_download(self):
@@ -127,8 +182,10 @@ class AdminTests(unittest.TestCase):
     def test_gallery_guest_details(self):
         metadata = self.client.head_object.return_value["Metadata"]
         self.client.list_objects_v2.return_value = {"Contents": [{"Key": PREFIX + PHOTO}]}
+
         def item():
             return self.call("GET /admin/media", event="wedding")["items"][0]
+
         self.assertIsNone(item()["senderName"])
         metadata["sender-name"] = base64.b64encode("آية".encode()).decode()
         metadata["message"] = base64.b64encode("Félicitations!\n💛".encode()).decode()
@@ -140,21 +197,30 @@ class AdminTests(unittest.TestCase):
             self.assertIsNone(item()["message"])
 
     def test_stats_and_gallery(self):
-        pages = [{"Contents": [{"Key": PREFIX + PHOTO, "Size": 10}], "NextContinuationToken": "second"},
-                 {"Contents": [{"Key": PREFIX + VIDEO, "Size": 20}]}]
+        pages = [
+            {"Contents": [{"Key": PREFIX + PHOTO, "Size": 10}], "NextContinuationToken": "second"},
+            {"Contents": [{"Key": PREFIX + VIDEO, "Size": 20}]},
+        ]
         stamp = datetime.now(timezone.utc)
         for page in pages:
             page["Contents"][0].update(LastModified=stamp, ETag="tag")
         self.client.get_paginator.return_value.paginate.return_value = pages
-        self.assertEqual(self.call("GET /admin/stats", event="wedding"),
-                         {"image": 1, "video": 1, "bytes": 30, "latest": stamp.isoformat()})
+        self.assertEqual(
+            self.call("GET /admin/stats", event="wedding"),
+            {"image": 1, "video": 1, "bytes": 30, "latest": stamp.isoformat()},
+        )
         self.client.head_object.return_value["Metadata"]["message"] = "SGk="
         self.client.list_objects_v2.return_value = pages[0]
-        self.assertEqual(self.call("GET /admin/stats", event="wedding", count="notes"),
-                         {"notes": 1, "next": "second"})
+        self.assertEqual(
+            self.call("GET /admin/stats", event="wedding", count="notes"), {"notes": 1, "next": "second"}
+        )
         self.client.list_objects_v2.side_effect = pages
         result = self.call("GET /admin/media", event="wedding", type="video")
         self.assertEqual([item["id"] for item in result["items"]], [VIDEO])
-        self.client.list_objects_v2.assert_called_with(Bucket="fixture", Prefix=PREFIX,
-                                                        MaxKeys=24, ContinuationToken="second")
-        self.assertEqual(self.client.generate_presigned_url.call_args.kwargs["Params"]["ResponseContentDisposition"][:6], "inline")
+        self.client.list_objects_v2.assert_called_with(
+            Bucket="fixture", Prefix=PREFIX, MaxKeys=24, ContinuationToken="second"
+        )
+        self.assertEqual(
+            self.client.generate_presigned_url.call_args.kwargs["Params"]["ResponseContentDisposition"][:6],
+            "inline",
+        )

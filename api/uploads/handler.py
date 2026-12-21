@@ -12,14 +12,19 @@ from .validation import RequestError, authorize, parse_batch, parse_upload
 @lru_cache(maxsize=1)
 def client(region):
     return boto3.client(
-        "s3", region_name=region, endpoint_url=f"https://s3.{region}.amazonaws.com",
+        "s3",
+        region_name=region,
+        endpoint_url=f"https://s3.{region}.amazonaws.com",
         config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
     )
 
 
 def response(status, body):
-    return {"statusCode": status, "headers": {"content-type": "application/json",
-            "cache-control": "no-store"}, "body": json.dumps(body)}
+    return {
+        "statusCode": status,
+        "headers": {"content-type": "application/json", "cache-control": "no-store"},
+        "body": json.dumps(body),
+    }
 
 
 def authorize_batch(files, settings, name, message):
@@ -36,8 +41,16 @@ def authorize_batch(files, settings, name, message):
             upload = parse_upload(item, settings.image_limit, settings.video_limit)
             if settings.photos_only and upload.mime.startswith("video/"):
                 raise RequestError(415, "PHOTOS_ONLY", "Only photos are accepted right now.")
-            form = sign_upload(client(settings.region), upload, settings.bucket,
-                               settings.prefix, settings.deadline, settings.ttl, name, message)
+            form = sign_upload(
+                client(settings.region),
+                upload,
+                settings.bucket,
+                settings.prefix,
+                settings.deadline,
+                settings.ttl,
+                name,
+                message,
+            )
         except RequestError as error:
             if error.status == 410:
                 raise
@@ -60,14 +73,24 @@ def handler(event, context):
         if not settings.uploads_open:
             raise RequestError(410, "COLLECTION_CLOSED", "The wedding collection is closed.")
         if route == "POST /invite/verify":
-            return response(200, {"verified": True, "event": settings.prefix,
-                                  "uploadDeadline": settings.public()["uploadDeadline"]})
+            return response(
+                200,
+                {
+                    "verified": True,
+                    "event": settings.prefix,
+                    "uploadDeadline": settings.public()["uploadDeadline"],
+                },
+            )
         files, name, message = parse_batch(event, settings.batch_size)
         return response(200, {"results": authorize_batch(files, settings, name, message)})
     except RequestError as error:
         return response(error.status, {"error": {"code": error.code, "message": str(error)}})
     except Exception as error:
-        print(json.dumps({"failure": type(error).__name__, "requestId": getattr(context, "aws_request_id", None)}))
+        print(
+            json.dumps(
+                {"failure": type(error).__name__, "requestId": getattr(context, "aws_request_id", None)}
+            )
+        )
         if event.get("routeKey") == "POST /invite/verify":
             return response(503, {"error": {"code": "VERIFY_UNAVAILABLE"}})
         return response(500, {"error": {"code": "SIGNING_FAILED", "message": "Please try again."}})

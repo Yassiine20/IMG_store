@@ -51,7 +51,7 @@ sends a real email. Temporary passwords expire in seven days.
 
 ```sh
 POOL=$(terraform -chdir=infra/terraform/api output -raw organizer_pool_id)
-EMAIL='mohamed.y.chebbi@gmail.com'
+EMAIL='organizer@example.com'
 aws cognito-idp admin-create-user --user-pool-id "$POOL" \
   --username "$EMAIL" --user-attributes "Name=email,Value=$EMAIL" \
   --desired-delivery-mediums EMAIL --query User.UserStatus
@@ -181,8 +181,9 @@ originals and are readable through signed media links. Treat guest content as un
 
 ## Offline verification
 
-Run Python discovery with PYTHONPATH=api, the normal npm test and build
-commands, and `node web/tests/mobile.mjs` with Playwright browsers installed.
+Follow the [local setup](../README.md#local-checks), then run `npm test` for the
+frontend, Python and mobile suites. Use `npm run check` to include lint,
+formatting checks and the production build.
 The browser suite uses loopback fixtures. The API Terraform root includes
 mock-provider tests for Cognito and route permissions. None of these
 tests establish live IAM enforcement or deployment health.

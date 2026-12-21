@@ -2,6 +2,9 @@ node_modules/*
 dist/
 .env
 .env.*
+!/web/.env.example
+!/api/.env.example
+.venv/
 .wedding/
 .tools/
 **/.terraform/
@@ -13,6 +16,15 @@ terraform.tfvars.json
 crash.log
 crash.*.log
 plan*
-docs/
+/docs/*
+!/docs/ADMIN.md
+!/docs/UPLOADS.md
+!/docs/DEPLOYMENT.md
 __pycache__/
 *.tfplan
+
+.ruff_cache/
+*.py[cod]
+*.auto.tfvars
+*.auto.tfvars.json
+.DS_Store

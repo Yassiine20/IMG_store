@@ -1,15 +1,21 @@
 import base64
-import json
 import hashlib
 import hmac
+import json
 import re
 from dataclasses import dataclass
-from uuid import UUID, RFC_4122
+from uuid import RFC_4122, UUID
 
+NAME_LIMIT = 80
+NOTE_LIMIT = 200
 TYPES = {
-    "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-    "image/heic": "heic", "image/heif": "heif",
-    "video/mp4": "mp4", "video/quicktime": "mov",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
 }
 EXTENSIONS = {ext: mime for mime, ext in TYPES.items()}
 EXTENSIONS["jpeg"] = "image/jpeg"
@@ -33,9 +39,7 @@ class Upload:
 
 def authorize(header, expected_hash):
     match = re.fullmatch(r"Bearer ([a-zA-Z0-9_-]{43})", header, re.IGNORECASE)
-    if not match or not hmac.compare_digest(
-        hashlib.sha256(match[1].encode()).hexdigest(), expected_hash
-    ):
+    if not match or not hmac.compare_digest(hashlib.sha256(match[1].encode()).hexdigest(), expected_hash):
         raise RequestError(401, "INVALID_INVITE", "Open the wedding invitation again.")
 
 
@@ -84,12 +88,16 @@ def parse_batch(event, maximum):
         raise RequestError(400, "INVALID_BATCH", f"Send between 1 and {maximum} files.")
     name = data.get("senderName")
     message = data.get("message", "")
-    if (not isinstance(name, str) or not name.strip() or len(name.strip()) > 80
-            or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", name)):
-        raise RequestError(400, "INVALID_SENDER", "Enter a name of up to 80 characters.")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or len(name.strip()) > NAME_LIMIT
+        or re.search(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]", name)
+    ):
+        raise RequestError(400, "INVALID_SENDER", f"Enter a name of up to {NAME_LIMIT} characters.")
     if not isinstance(message, str):
         raise RequestError(400, "INVALID_MESSAGE", "Enter a text message.")
     message = message.replace("\r\n", "\n").replace("\r", "\n")
-    if len(message.strip()) > 200 or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", message):
-        raise RequestError(400, "INVALID_MESSAGE", "Use up to 200 characters for your message.")
+    if len(message.strip()) > NOTE_LIMIT or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", message):
+        raise RequestError(400, "INVALID_MESSAGE", f"Use up to {NOTE_LIMIT} characters for your message.")
     return files, name.strip(), message.strip()

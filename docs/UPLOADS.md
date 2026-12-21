@@ -2,7 +2,9 @@
 
 ```mermaid
 flowchart LR
-    TF[Terraform API settings] --> Config[Lambda config.py]
+    TF[Terraform] -->|Initial event settings| DB[DynamoDB]
+    Admin[Organizer dashboard] -->|Save revision| DB
+    DB --> Config[Lambda config.py]
     Config --> API[API Gateway and signer]
     QR[QR invitation] --> Web[Amplify guest site]
     Web -->|GET /config| API
@@ -13,11 +15,20 @@ flowchart LR
 
 ## Public GET /config
 
-The guest app reads this uncached response on load and before sharing.
+The guest app reads this uncached response on load, every 30 seconds while visible and idle, and before sharing.
 Only the fields below are public. The deadline and availability are illustrative.
 
 ```json
 {
+  "status": "open", "serverTime": "2026-12-21T12:00:00Z",
+  "opensAt": null, "paused": false, "photosOnly": false, "countdown": true,
+  "messages": {
+    "welcome": "Share your memories.",
+    "scheduled": "Our album opens soon.",
+    "paused": "Back shortly.",
+    "thanks": "Thank you for sharing.",
+    "closed": "Sharing has ended."
+  },
   "maxImageBytes": 25000000, "maxVideoBytes": 500000000,
   "maxBatchSize": 5, "maxConcurrentUploads": 2,
   "presignTtlSeconds": 900, "uploadsOpen": true,
@@ -27,12 +38,17 @@ Only the fields below are public. The deadline and availability are illustrative
 ```
 
 Terraform and Lambda enforce whole-byte limits. `max_image_bytes` accepts
-1–100,000,000 bytes (default 25 MB) and `max_video_bytes` accepts
-1–1,000,000,000 bytes (default 500 MB). MB uses decimal units.
-The browser uses the active limits from GET /config.
+1,000,000–100,000,000 bytes (default 25 MB) and `max_video_bytes` accepts
+1,000,000–1,000,000,000 bytes (default 500 MB). MB uses decimal units.
+Terraform seeds each event once. Organizer changes to the schedule, messages and limits
+are stored in DynamoDB. The browser uses the active limits from GET /config.
+Photos-only mode removes video types from the accepted list. The public messages are
+organizer-written prompts. Guest notes remain private to the organizers.
 
 Other Terraform settings are max_batch_size (1–20), max_concurrent_uploads (1–4), presign_ttl_seconds
-(integer 60–3600, default 900), uploads_enabled (boolean, default true) and upload_deadline (UTC). uploadsOpen is true only when enabled and strictly before the deadline. A form may have under 60 seconds remaining near closure. Temporary signing credentials can expire
+(integer 60–3600, default 900), uploads_enabled (boolean, default true) and upload_deadline (UTC). The initial deadline can be changed in the dashboard.
+Status is one of `scheduled`, `open`, `paused` or `closed`. The API sets `uploadsOpen`
+only when enabled, unpaused, at or after the opening time (if set) and strictly before the deadline. A form may have under 60 seconds remaining near closure. Temporary signing credentials can expire
 earlier. Closing stops new authorizations. Existing signed forms can remain
 usable until their original expiration.
 
@@ -207,7 +223,7 @@ Simulated queues cover 5, 20, 50 and 100 guests. Live load requires separate
 approval, a traffic budget and monitoring of latency, errors and throttles.
 
 
-Run the live rehearsal command from README only after authorization. It checks
+Run the [live rehearsal command](DEPLOYMENT.md#verify-the-rehearsal) only after authorization. It checks
 same-length byte tampering, a changed matching digest, duplicate IDs when batch
 size permits, expiration and renewal. Confirm the test key is in rehearsal.
 Keep enough deadline remaining for a full TTL and retries.

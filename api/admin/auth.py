@@ -5,10 +5,12 @@ import time
 
 def login_config():
     """Public metadata only. The browser is an OAuth public client."""
-    return {"issuer": os.environ["ORGANIZER_ISSUER"],
-            "clientId": os.environ["ORGANIZER_CLIENT_ID"],
-            "origin": os.environ["ORGANIZER_ORIGIN"],
-            "scope": os.environ["ORGANIZER_SCOPE"]}
+    return {
+        "issuer": os.environ["ORGANIZER_ISSUER"],
+        "clientId": os.environ["ORGANIZER_CLIENT_ID"],
+        "origin": os.environ["ORGANIZER_ORIGIN"],
+        "scope": os.environ["ORGANIZER_SCOPE"],
+    }
 
 
 def authenticate(event):
@@ -27,13 +29,17 @@ def authenticate(event):
         if scopes is None and isinstance(claim, str):
             scopes = claim.split()
         expiry = float(claims["exp"])
-        if (claims["token_use"] != "access"
-                or claims["iss"] != os.environ["ORGANIZER_ISSUER"]
-                or claims["client_id"] != os.environ["ORGANIZER_CLIENT_ID"]
-                or not isinstance(scopes, list)
-                or required not in scopes
-                or not math.isfinite(expiry) or expiry <= time.time()
-                or not isinstance(subject, str) or not subject.strip()):
+        if (
+            claims["token_use"] != "access"
+            or claims["iss"] != os.environ["ORGANIZER_ISSUER"]
+            or claims["client_id"] != os.environ["ORGANIZER_CLIENT_ID"]
+            or not isinstance(scopes, list)
+            or required not in scopes
+            or not math.isfinite(expiry)
+            or expiry <= time.time()
+            or not isinstance(subject, str)
+            or not subject.strip()
+        ):
             return None
         return subject
     except (KeyError, TypeError, ValueError, OverflowError):

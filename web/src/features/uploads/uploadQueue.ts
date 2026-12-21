@@ -1,4 +1,4 @@
-import type { Form, Item, Prepared, Progress, Result, Settings } from './types';
+import type { Form, SelectedFile, Prepared, Progress, Result, Settings } from './types';
 import { backoff, Failure, pause } from './api';
 import { fileError } from './validation';
 
@@ -11,7 +11,7 @@ type Operations = {
 
 type Job = Prepared & { attempts: number; form?: Form };
 
-export async function runQueue(items: Item[], config: Settings, ops: Operations) {
+export async function runQueue(items: SelectedFile[], config: Settings, ops: Operations) {
   const pending: Job[] = [];
   const ready: Job[] = [];
   const tasks = new Set<Promise<void>>();
@@ -26,11 +26,11 @@ export async function runQueue(items: Item[], config: Settings, ops: Operations)
     tasks.add(running);
   }
 
-  function fail(item: Item, message: string) {
+  function fail(item: SelectedFile, message: string) {
     ops.update(item.id, { state: 'Failed', message });
   }
 
-  async function prepare(item: Item) {
+  async function prepare(item: SelectedFile) {
     hashing++;
     try {
       const problem = fileError(item.file, config);
@@ -58,7 +58,7 @@ export async function runQueue(items: Item[], config: Settings, ops: Operations)
       });
     } catch (error) {
       if (error instanceof Failure && [401, 410].includes(error.status)) fatal = error;
-      batch.forEach(job => fail(job, 'Could not authorize. Please retry.'));
+      batch.forEach((job) => fail(job, 'Could not authorize. Please retry.'));
     } finally {
       signing = false;
     }
@@ -80,7 +80,11 @@ export async function runQueue(items: Item[], config: Settings, ops: Operations)
       }
       ops.update(job.id, { state: 'Retrying' });
       const delay = backoff(job.attempts++, error instanceof Failure ? error.delay : 0);
-      launch(pause(delay).then(() => { pending.push(job); }));
+      launch(
+        pause(delay).then(() => {
+          pending.push(job);
+        })
+      );
     } finally {
       active--;
     }
@@ -90,10 +94,18 @@ export async function runQueue(items: Item[], config: Settings, ops: Operations)
   do {
     if (!fatal) {
       while (ready.length && active < config.maxConcurrentUploads) launch(send(ready.shift()!));
-      while (cursor < items.length && hashing < config.maxConcurrentUploads &&
-             pending.length + hashing < config.maxBatchSize) launch(prepare(items[cursor++]));
-      if (!signing && pending.length && ready.length < config.maxConcurrentUploads &&
-          (active < config.maxConcurrentUploads || pending.length >= config.maxBatchSize || !hashing)) {
+      while (
+        cursor < items.length &&
+        hashing < config.maxConcurrentUploads &&
+        pending.length + hashing < config.maxBatchSize
+      )
+        launch(prepare(items[cursor++]));
+      if (
+        !signing &&
+        pending.length &&
+        ready.length < config.maxConcurrentUploads &&
+        (active < config.maxConcurrentUploads || pending.length >= config.maxBatchSize || !hashing)
+      ) {
         launch(sign(pending.splice(0, config.maxBatchSize)));
       }
     }

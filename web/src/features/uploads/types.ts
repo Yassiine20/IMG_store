@@ -1,4 +1,4 @@
-import type { Controls, EventStatus } from '../schedule';
+import type { Controls, EventStatus } from '../../shared/schedule';
 
 export type Settings = Controls & {
   status: EventStatus;
@@ -12,7 +12,7 @@ export type Settings = Controls & {
 };
 
 export type Guest = { senderName: string; message: string };
-export type Item = { id: string; file: File; previewUrl?: string };
+export type SelectedFile = { id: string; file: File; previewUrl?: string };
 export type Progress = {
   state: 'Preparing' | 'Ready' | 'Uploading' | 'Retrying' | 'Uploaded' | 'Failed';
   percent?: number;
@@ -20,7 +20,6 @@ export type Progress = {
 };
 export type Form = { url: string; fields: Record<string, string>; expiresAt: string };
 export type Result = { index: number; uploadId: string } & (
-  | { status: 'authorized'; upload: Form }
-  | { status: 'rejected'; error: { message: string; code: string } }
+  { status: 'authorized'; upload: Form } | { status: 'rejected'; error: { message: string; code: string } }
 );
-export type Prepared = Item & { checksumSha256: string };
+export type Prepared = SelectedFile & { checksumSha256: string };

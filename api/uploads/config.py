@@ -3,8 +3,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .validation import TYPES
 from .settings import DEFAULTS, instant, now, read_settings, status, utc
+from .validation import TYPES
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,9 @@ class Config:
         clock = now()
         state = status(self.controls, clock) if self.uploads_enabled else "paused"
         return {
-            **self.controls, "status": state, "serverTime": utc(clock),
+            **self.controls,
+            "status": state,
+            "serverTime": utc(clock),
             "maxImageBytes": self.image_limit,
             "maxVideoBytes": self.video_limit,
             "maxBatchSize": self.batch_size,
@@ -42,7 +44,9 @@ class Config:
             "presignTtlSeconds": self.ttl,
             "uploadDeadline": self.deadline.isoformat().replace("+00:00", "Z"),
             "uploadsOpen": state == "open",
-            "acceptedContentTypes": [mime for mime in TYPES if not self.photos_only or mime.startswith("image/")],
+            "acceptedContentTypes": [
+                mime for mime in TYPES if not self.photos_only or mime.startswith("image/")
+            ],
         }
 
 
@@ -72,12 +76,19 @@ def load_config():
         controls = read_settings()["values"]
     else:
         # Offline fixtures use the same inputs as the initial Terraform seed.
-        controls = dict(DEFAULTS, uploadDeadline=deadline, maxImageBytes=number("MAX_IMAGE_BYTES", 100000000),
-                        maxVideoBytes=number("MAX_VIDEO_BYTES", 1000000000))
+        controls = dict(
+            DEFAULTS,
+            uploadDeadline=deadline,
+            maxImageBytes=number("MAX_IMAGE_BYTES", 100000000),
+            maxVideoBytes=number("MAX_VIDEO_BYTES", 1000000000),
+        )
     return Config(
-        region=env["AWS_REGION"], bucket=env["UPLOAD_BUCKET"],
-        prefix=env["EVENT_PREFIX"], invite_hash=env["INVITE_TOKEN_HASH"],
-        deadline=instant(controls["uploadDeadline"]), controls=controls,
+        region=env["AWS_REGION"],
+        bucket=env["UPLOAD_BUCKET"],
+        prefix=env["EVENT_PREFIX"],
+        invite_hash=env["INVITE_TOKEN_HASH"],
+        deadline=instant(controls["uploadDeadline"]),
+        controls=controls,
         image_limit=controls["maxImageBytes"],
         video_limit=controls["maxVideoBytes"],
         batch_size=number("MAX_BATCH_SIZE", 20),

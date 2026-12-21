@@ -1,0 +1,12 @@
+:root {
+  --ink: #34392f;
+  --paper: #f8f6f0;
+  --surface: #fffefa;
+  --olive: #46583b;
+  --border: #deded3;
+  --font-body: 'DM Sans', sans-serif;
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+}

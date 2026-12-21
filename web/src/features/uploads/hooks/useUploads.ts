@@ -1,9 +1,11 @@
+import { useLatest, usePolling } from '../../../shared/usePolling';
+import { GUEST_POLL_MS } from '../../../shared/constants';
 import { useEffect, useRef, useState } from 'react';
-import { authorize, Failure, settings, verifyInvite } from './api';
-import { forgetInvite, readInvite, rememberInvite } from './invitation';
-import type { Guest, Item, Progress, Settings } from './types';
-import { checksum, transfer } from './uploadClient';
-import { runQueue } from './uploadQueue';
+import { authorize, Failure, settings, verifyInvite } from '../api';
+import { forgetInvite, readInvite, rememberInvite } from '../invitation';
+import type { Guest, SelectedFile, Progress, Settings } from '../types';
+import { checksum, transfer } from '../uploadClient';
+import { runQueue } from '../uploadQueue';
 
 const messages = {
   checking: 'Checking your invitation…',
@@ -34,32 +36,33 @@ export function useUploads() {
     }
   }
 
-  async function refresh(background = false) {
+  async function refresh(background = false, signal?: AbortSignal) {
     const id = ++attempt.current;
     const invitation = token.current;
     if (!invitation) return;
     if (!background) setState('checking');
     try {
-      const current = await settings();
-      if (id !== attempt.current) return;
+      const current = await settings(signal);
+      if (signal?.aborted || id !== attempt.current) return;
       if (!background || !config || current.uploadsOpen !== config.uploadsOpen || state !== 'ready') {
         try {
-          await verifyInvite(invitation);
+          await verifyInvite(invitation, signal);
         } catch (error) {
           if (!(error instanceof Failure && error.status === 410)) throw error;
           current.uploadsOpen = false;
         }
       }
-      if (id !== attempt.current) return;
+      if (signal?.aborted || id !== attempt.current) return;
       rememberInvite(invitation);
       setConfig(current);
       setState(current.uploadsOpen ? 'ready' : 'closed');
       return current;
     } catch (error) {
-      if (id === attempt.current) failed(error);
+      if (!signal?.aborted && id === attempt.current) failed(error);
     }
   }
 
+  const latestRefresh = useLatest(refresh);
   useEffect(() => {
     function open() {
       const supplied = new URLSearchParams(location.hash.slice(1)).has('invite');
@@ -68,7 +71,7 @@ export function useUploads() {
         token.current = readInvite();
         if (!token.current) setState(supplied ? 'invalid' : 'missing');
       }
-      if (token.current) void refresh();
+      if (token.current) void latestRefresh.current();
     }
     open();
     function changed() {
@@ -76,27 +79,26 @@ export function useUploads() {
     }
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
-  }, []);
-
-  useEffect(() => {
-    if (!token.current || busy || state === 'checking') return;
-    function poll() {
-      if (!document.hidden && !lock.current) void refresh(true);
+  }, [latestRefresh]);
+  const boundary =
+    config?.status === 'scheduled'
+      ? config.opensAt
+      : config?.status === 'open'
+        ? config.uploadDeadline
+        : undefined;
+  usePolling(
+    async (signal) => {
+      if (!lock.current) await refresh(true, signal);
+    },
+    {
+      interval: GUEST_POLL_MS,
+      immediate: false,
+      enabled: !busy && ['ready', 'closed', 'unavailable'].includes(state),
+      boundary: boundary && config ? Date.parse(boundary) - config.clockOffset : undefined,
     }
-    const timer = window.setInterval(poll, 30000);
-    document.addEventListener('visibilitychange', poll);
-    const boundary = config?.status === 'scheduled' ? config.opensAt :
-      config?.status === 'open' ? config.uploadDeadline : undefined;
-    const delay = boundary && config ? Date.parse(boundary) - Date.now() - config.clockOffset : 0;
-    const edge = delay > 0 && delay <= 30000 ? window.setTimeout(poll, delay + 100) : undefined;
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(edge);
-      document.removeEventListener('visibilitychange', poll);
-    };
-  }, [config, busy, state]);
+  );
 
-  async function share(items: Item[], guest: Guest) {
+  async function share(items: SelectedFile[], guest: Guest) {
     if (lock.current || !token.current || state !== 'ready') return false;
     const invitation = token.current;
     lock.current = true;
@@ -104,14 +106,15 @@ export function useUploads() {
     try {
       const current = await refresh();
       if (!current?.uploadsOpen) return false;
-      const remaining = items.filter(item => progress[item.id]?.state !== 'Uploaded');
+      const remaining = items.filter((item) => progress[item.id]?.state !== 'Uploaded');
       const done = new Set<string>();
       await runQueue(remaining, current, {
-        checksum, transfer,
-        authorize: batch => authorize(batch, invitation, guest),
+        checksum,
+        transfer,
+        authorize: (batch) => authorize(batch, invitation, guest),
         update(id, value) {
           if (value.state === 'Uploaded') done.add(id);
-          setProgress(old => ({ ...old, [id]: value }));
+          setProgress((old) => ({ ...old, [id]: value }));
         },
       });
       return done.size === remaining.length;
@@ -127,8 +130,18 @@ export function useUploads() {
     }
   }
 
-  return { busy, ready: !busy && state === 'ready', message: state === 'closed' && config?.status && config.status !== 'open'
-      ? config.messages[config.status] : messages[state],
+  return {
+    busy,
+    ready: !busy && state === 'ready',
+    message:
+      state === 'closed' && config?.status && config.status !== 'open'
+        ? config.messages[config.status]
+        : messages[state],
     retry: state === 'unavailable' || state === 'closed',
-    progress, config, share, refresh, reset: () => setProgress({}) };
+    progress,
+    config,
+    share,
+    refresh,
+    reset: () => setProgress({}),
+  };
 }

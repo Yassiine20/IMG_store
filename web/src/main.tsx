@@ -8,6 +8,12 @@ const organizer = /^\/admin\/?$/.test(location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {organizer ? <Suspense fallback={<p>Opening album…</p>}><Admin /></Suspense> : <App />}
-  </StrictMode>,
+    {organizer ? (
+      <Suspense fallback={<p>Opening album…</p>}>
+        <Admin />
+      </Suspense>
+    ) : (
+      <App />
+    )}
+  </StrictMode>
 );

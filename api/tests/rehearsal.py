@@ -1,13 +1,14 @@
 """Prepare credentials locally or explicitly run the authorized live rehearsal."""
+
 import argparse
+import base64
+import hashlib
 import os
 import secrets
-import base64
-import time
-from datetime import datetime, timedelta, timezone
-import hashlib
 import subprocess
 import tempfile
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -26,8 +27,8 @@ def prepare(folder):
         'event_prefix = "rehearsal"\n'
         f'invite_token_hash = "{digest}"\n'
         f'upload_deadline = "{deadline}"\n'
-        'uploads_enabled = true\n'
-        'presign_ttl_seconds = 900\n'
+        "uploads_enabled = true\n"
+        "presign_ttl_seconds = 900\n"
     )
     for name, value in (("invite.token", token), ("rehearsal.tfvars", values)):
         with os.fdopen(os.open(folder / name, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600), "w") as file:
@@ -58,31 +59,58 @@ def run(directory, folder):
     config = config_response.json()
     check(config["uploadsOpen"], "Rehearsal closed")
     check(config_response.headers.get("Access-Control-Allow-Origin") == origin, "GET CORS failed")
-    preflight = {"Access-Control-Request-Method": "POST",
-                 "Access-Control-Request-Headers": "authorization,content-type"}
+    preflight = {
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type",
+    }
     for site in (origin, "https://example.invalid"):
         result = requests.options(api, headers={**preflight, "Origin": site}, timeout=15)
         allowed = result.headers.get("Access-Control-Allow-Origin")
         check(allowed == origin if site == origin else allowed not in ("*", site), "API CORS failed")
     check(requests.post(api, json={}, timeout=15).status_code == 401, "Missing invitation accepted")
     bad = {"Authorization": "Bearer " + "x" * 43}
-    check(requests.post(api, json={}, headers=bad, timeout=15).status_code == 401, "Invalid invitation accepted")
+    check(
+        requests.post(api, json={}, headers=bad, timeout=15).status_code == 401, "Invalid invitation accepted"
+    )
 
     jpg, mov = directory / "test.jpg", directory / "test.mov"
     Image.new("RGB", (96, 96), "teal").save(jpg)
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-f", "lavfi",
-                    "-i", "color=c=teal:s=96x96:d=1", "-c:v", "mpeg4", str(mov)], check=True)
+    subprocess.run(
+        [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=teal:s=96x96:d=1",
+            "-c:v",
+            "mpeg4",
+            str(mov),
+        ],
+        check=True,
+    )
 
     for path, mime in [(jpg, "image/jpeg"), (mov, "video/quicktime")]:
         body = path.read_bytes()
-        data = dict(uploadId=str(uuid4()), filename=path.name, contentType=mime, sizeBytes=len(body),
-                    checksumSha256=base64.b64encode(hashlib.sha256(body).digest()).decode())
+        data = dict(
+            uploadId=str(uuid4()),
+            filename=path.name,
+            contentType=mime,
+            sizeBytes=len(body),
+            checksumSha256=base64.b64encode(hashlib.sha256(body).digest()).decode(),
+        )
 
-        def request_form(error=None, **changes):
+        def request_form(error=None, *, data=data, **changes):
             files = [{**data, **changes}]
             if error and config["maxBatchSize"] > 1:
                 files.append({**data, "uploadId": str(uuid4())})
-            result = requests.post(api, headers=headers, json={"senderName": "Test", "message": "Félicitations!", "files": files}, timeout=15)
+            result = requests.post(
+                api,
+                headers=headers,
+                json={"senderName": "Test", "message": "Félicitations!", "files": files},
+                timeout=15,
+            )
             check(result.status_code == 200, f"Authorization returned {result.status_code}")
             items = result.json()["results"]
             if error:
@@ -102,10 +130,14 @@ def run(directory, folder):
         url = form["url"].rstrip("/")
         check(url == f"https://{bucket}.s3.eu-west-3.amazonaws.com", "Unexpected upload target")
 
-        def post(content, **changes):
-            return requests.post(url + "/", data={**form["fields"], **changes},
-                                 files={"file": (path.name, content, mime)},
-                                 headers={"Origin": origin}, timeout=20)
+        def post(content, *, url=url, form=form, path=path, mime=mime, **changes):
+            return requests.post(
+                url + "/",
+                data={**form["fields"], **changes},
+                files={"file": (path.name, content, mime)},
+                headers={"Origin": origin},
+                timeout=20,
+            )
 
         check(post(body, key=key + ".changed").status_code == 403, "Modified key accepted")
         for field in ("x-amz-meta-sender-name", "x-amz-meta-message"):
@@ -116,10 +148,17 @@ def run(directory, folder):
         check(form["fields"]["x-amz-checksum-algorithm"] == "SHA256", "Wrong checksum algorithm")
         check(form["fields"]["x-amz-checksum-sha256"] == data["checksumSha256"], "Wrong checksum field")
         check(post(altered).status_code in (400, 403), "Altered bytes accepted")
-        check(post(altered, **{"x-amz-checksum-sha256": altered_digest}).status_code in (400, 403),
-              "Altered bytes and matching altered checksum accepted")
+        check(
+            post(altered, **{"x-amz-checksum-sha256": altered_digest}).status_code in (400, 403),
+            "Altered bytes and matching altered checksum accepted",
+        )
         if config["maxBatchSize"] >= 2:
-            duplicate = requests.post(api, headers=headers, json={"senderName": "Test", "message": "Félicitations!", "files": [data, data]}, timeout=15)
+            duplicate = requests.post(
+                api,
+                headers=headers,
+                json={"senderName": "Test", "message": "Félicitations!", "files": [data, data]},
+                timeout=15,
+            )
             check(duplicate.json()["results"][1]["error"]["code"] == "DUPLICATE_ID", "Duplicate accepted")
         if path == jpg:
             expiration = datetime.fromisoformat(form["expiresAt"].replace("Z", "+00:00"))
@@ -133,9 +172,25 @@ def run(directory, folder):
         check(result.headers.get("Access-Control-Allow-Origin") == origin, "S3 CORS failed")
         check(requests.get(url + "/" + key, timeout=15).status_code == 403, "Public download allowed")
         copy = directory / "download"
-        subprocess.run(["aws", "s3api", "get-object", "--region", "eu-west-3",
-                        "--bucket", bucket, "--key", key, str(copy)], check=True, stdout=subprocess.DEVNULL)
-        check(hashlib.sha256(copy.read_bytes()).digest() == hashlib.sha256(body).digest(), "Checksum mismatch")
+        subprocess.run(
+            [
+                "aws",
+                "s3api",
+                "get-object",
+                "--region",
+                "eu-west-3",
+                "--bucket",
+                bucket,
+                "--key",
+                key,
+                str(copy),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        check(
+            hashlib.sha256(copy.read_bytes()).digest() == hashlib.sha256(body).digest(), "Checksum mismatch"
+        )
         print(f"Verified {key}")
 
 

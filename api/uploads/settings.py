@@ -1,4 +1,5 @@
 """Shared event settings. Terraform seeds the record once, admins own subsequent revisions."""
+
 import json
 import os
 import re
@@ -7,7 +8,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from .validation import RequestError
 
@@ -18,8 +19,15 @@ MESSAGES = {
     "thanks": "Thank you for being part of our story.",
     "closed": "Our album is complete. Thank you for sharing your beautiful memories.",
 }
-DEFAULTS = dict(opensAt=None, paused=False, countdown=True, photosOnly=False,
-                maxImageBytes=25000000, maxVideoBytes=500000000, messages=MESSAGES)
+DEFAULTS = dict(
+    opensAt=None,
+    paused=False,
+    countdown=True,
+    photosOnly=False,
+    maxImageBytes=25000000,
+    maxVideoBytes=500000000,
+    messages=MESSAGES,
+)
 
 
 def now():
@@ -31,7 +39,9 @@ def utc(dt):
 
 
 def instant(value):
-    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z", value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z", value
+    ):
         raise ValueError()
     return datetime.fromisoformat(value[:-1] + "+00:00")
 
@@ -52,8 +62,12 @@ def validate(values):
     if not isinstance(messages, dict) or messages.keys() != MESSAGES.keys():
         raise ValueError()
     for text in messages.values():
-        if (not isinstance(text, str) or not text.strip() or len(text) > 300
-                or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", text)):
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or len(text) > 300
+            or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]", text)
+        ):
             raise ValueError()
 
 
@@ -69,25 +83,35 @@ def status(values, clock):
 
 @lru_cache(maxsize=1)
 def database():
-    return boto3.client("dynamodb", region_name=os.environ["AWS_REGION"],
-                        config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1}))
+    return boto3.client(
+        "dynamodb",
+        region_name=os.environ["AWS_REGION"],
+        config=Config(connect_timeout=2, read_timeout=3, retries={"max_attempts": 1}),
+    )
 
 
 def read_settings():
     try:
         event = os.environ["EVENT_PREFIX"]
-        item = database().get_item(TableName=os.environ["SETTINGS_TABLE"],
-                                   Key={"album": {"S": event}}, ConsistentRead=True)["Item"]
+        item = database().get_item(
+            TableName=os.environ["SETTINGS_TABLE"], Key={"album": {"S": event}}, ConsistentRead=True
+        )["Item"]
         revision = int(item["revision"]["N"])
         values = json.loads(item["settings"]["S"])
         if revision == 0:
             values = {**DEFAULTS, **values}
         validate(values)
         clock = now()
-        return dict(event=event, values=values, revision=revision,
-                    updatedBy=item.get("updatedBy", {}).get("S"), updatedAt=item.get("updatedAt", {}).get("S"),
-                    serverTime=utc(clock), status=status(values, clock))
-    except Exception as exc:
+        return dict(
+            event=event,
+            values=values,
+            revision=revision,
+            updatedBy=item.get("updatedBy", {}).get("S"),
+            updatedAt=item.get("updatedAt", {}).get("S"),
+            serverTime=utc(clock),
+            status=status(values, clock),
+        )
+    except (BotoCoreError, ClientError, KeyError, TypeError, ValueError, RuntimeError, OverflowError) as exc:
         raise RequestError(503, "SETTINGS_UNAVAILABLE", "Settings are unavailable. Please retry.") from exc
 
 
@@ -108,20 +132,35 @@ def save_settings(raw, alias):
     previous = current["values"]
     clock = now()
     if instant(values["uploadDeadline"]) <= clock and (
-            values["uploadDeadline"] != previous["uploadDeadline"] or
-            (previous["paused"] and not values["paused"])):
+        values["uploadDeadline"] != previous["uploadDeadline"]
+        or (previous["paused"] and not values["paused"])
+    ):
         raise RequestError(400, "INVALID_DEADLINE", "Set a future deadline to reopen.")
-    item = dict(album={"S": data["event"]}, revision={"N": str(revision + 1)},
-                settings={"S": json.dumps(values, ensure_ascii=False)},
-                updatedBy={"S": alias}, updatedAt={"S": utc(clock)})
+    item = dict(
+        album={"S": data["event"]},
+        revision={"N": str(revision + 1)},
+        settings={"S": json.dumps(values, ensure_ascii=False)},
+        updatedBy={"S": alias},
+        updatedAt={"S": utc(clock)},
+    )
     try:
-        database().put_item(TableName=os.environ["SETTINGS_TABLE"], Item=item,
-                            ConditionExpression="#version = :expected",
-                            ExpressionAttributeNames={"#version": "revision"},
-                            ExpressionAttributeValues={":expected": {"N": str(revision)}})
+        database().put_item(
+            TableName=os.environ["SETTINGS_TABLE"],
+            Item=item,
+            ConditionExpression="#version = :expected",
+            ExpressionAttributeNames={"#version": "revision"},
+            ExpressionAttributeValues={":expected": {"N": str(revision)}},
+        )
     except ClientError as error:
         if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
             raise conflict from error
         raise
-    return dict(event=data["event"], values=values, revision=revision + 1, updatedBy=alias,
-                updatedAt=utc(clock), serverTime=utc(clock), status=status(values, clock))
+    return dict(
+        event=data["event"],
+        values=values,
+        revision=revision + 1,
+        updatedBy=alias,
+        updatedAt=utc(clock),
+        serverTime=utc(clock),
+        status=status(values, clock),
+    )

@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from .validation import RequestError, TYPES
+from .validation import TYPES, RequestError
 
 
 def sign_upload(client, upload, bucket, prefix, deadline, ttl, name, message):
@@ -27,10 +27,10 @@ def sign_upload(client, upload, bucket, prefix, deadline, ttl, name, message):
     if sum(len(k) + len(v) for k, v in fields.items() if k.startswith("x-amz-meta-")) > 2048:
         raise RequestError(400, "METADATA_TOO_LARGE", "Shorten the message or filename and retry.")
     form = client.generate_presigned_post(
-        Bucket=bucket, Key=key, Fields=fields,
-        Conditions=[{k: v} for k, v in fields.items()] + [
-            ["content-length-range", upload.size, upload.size]
-        ],
+        Bucket=bucket,
+        Key=key,
+        Fields=fields,
+        Conditions=[{k: v} for k, v in fields.items()] + [["content-length-range", upload.size, upload.size]],
         ExpiresIn=min(ttl, remaining),
     )
     policy = json.loads(base64.b64decode(form["fields"]["policy"]))
