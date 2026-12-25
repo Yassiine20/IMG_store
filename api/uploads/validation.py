@@ -37,10 +37,16 @@ class Upload:
     checksum: str
 
 
-def authorize(header, expected_hash):
+def authorize(header, expected_hash, testing_hash=""):
+    """Return the testing scope only for a distinct, server-configured invitation."""
     match = re.fullmatch(r"Bearer ([a-zA-Z0-9_-]{43})", header, re.IGNORECASE)
-    if not match or not hmac.compare_digest(hashlib.sha256(match[1].encode()).hexdigest(), expected_hash):
-        raise RequestError(401, "INVALID_INVITE", "Open the wedding invitation again.")
+    if match:
+        digest = hashlib.sha256(match[1].encode()).hexdigest()
+        if hmac.compare_digest(digest, expected_hash):
+            return False
+        if testing_hash and hmac.compare_digest(digest, testing_hash):
+            return True
+    raise RequestError(401, "INVALID_INVITE", "Open the wedding invitation again.")
 
 
 def parse_upload(data, image_limit, video_limit):

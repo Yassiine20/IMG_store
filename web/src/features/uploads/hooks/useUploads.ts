@@ -1,5 +1,5 @@
 import { useLatest, usePolling } from '../../../shared/usePolling';
-import { GUEST_POLL_MS } from '../../../shared/constants';
+import { nextGuestPollMs } from '../../../shared/constants';
 import { useEffect, useRef, useState } from 'react';
 import { authorize, Failure, settings, verifyInvite } from '../api';
 import { forgetInvite, readInvite, rememberInvite } from '../invitation';
@@ -91,7 +91,7 @@ export function useUploads() {
       if (!lock.current) await refresh(true, signal);
     },
     {
-      interval: GUEST_POLL_MS,
+      interval: nextGuestPollMs,
       immediate: false,
       enabled: !busy && ['ready', 'closed', 'unavailable'].includes(state),
       boundary: boundary && config ? Date.parse(boundary) - config.clockOffset : undefined,

@@ -47,7 +47,11 @@ async function request<T>(
   }
 }
 
-export async function verifyInvite(token: string, signal?: AbortSignal) {
+export async function verifyInvite(
+  token: string,
+  signal?: AbortSignal,
+  allowedEvents: readonly string[] = ['rehearsal', 'wedding']
+) {
   const result: { verified: boolean; event: string; uploadDeadline: string } = await request(
     '/invite/verify',
     {
@@ -58,7 +62,7 @@ export async function verifyInvite(token: string, signal?: AbortSignal) {
   );
   if (
     result.verified !== true ||
-    !['rehearsal', 'wedding'].includes(result.event) ||
+    !allowedEvents.includes(result.event) ||
     !Number.isFinite(Date.parse(result.uploadDeadline))
   )
     throw new Failure('Verification unavailable', 503);

@@ -29,3 +29,6 @@ __pycache__/
 *.auto.tfvars
 *.auto.tfvars.json
 .DS_Store
+!/docs/PERFORMANCE.md
+!/tests/load/.env.example
+/tests/load/.runs/

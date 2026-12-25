@@ -34,7 +34,8 @@
     "test": "node --test web/tests/*.test.mjs && PYTHONPATH=api .venv/bin/python -m unittest discover -s api/tests && node web/tests/mobile.mjs",
     "lint": "(cd web && eslint src vite.config.ts) && .venv/bin/ruff check --isolated --no-cache --target-version py39 --line-length 110 --select E4,E7,E9,F,I,B api",
     "format": "prettier --write web/src web/tests web/vite.config.ts web/eslint.config.js && .venv/bin/ruff format --isolated --no-cache --target-version py39 --line-length 110 api",
-    "check": "npm run lint && prettier --check web/src web/tests web/vite.config.ts web/eslint.config.js && .venv/bin/ruff format --isolated --no-cache --target-version py39 --line-length 110 --check api && npm test && npm run build"
+    "check": "npm run lint && prettier --check web/src web/tests web/vite.config.ts web/eslint.config.js && .venv/bin/ruff format --isolated --no-cache --target-version py39 --line-length 110 --check api && npm test && npm run build",
+    "test:load": "node tests/load/run.js"
   },
   "prettier": {
     "singleQuote": true,

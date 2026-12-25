@@ -50,6 +50,9 @@ devices. No AWS credentials or local environment files are required.
 | `npm run build` | Type-check and build the frontend into `web/dist` |
 | `npm run preview` | Serve the last frontend build locally |
 
+For the 300-guest [performance rehearsal](docs/PERFORMANCE.md), use `npm run test:load`.
+It previews the workload offline by default.
+
 ## Local configuration
 
 Both `.env.local` files are optional and ignored by Git. The examples contain

@@ -1,10 +1,13 @@
 import json
+import os
+from dataclasses import replace
 from functools import lru_cache
 
 import boto3
 from botocore.config import Config
 
 from .config import load_config
+from .settings import instant, now
 from .signing import sign_upload
 from .validation import RequestError, authorize, parse_batch, parse_upload
 
@@ -80,7 +83,20 @@ def handler(event, context):
             return response(200, settings.public())
         if route not in ("POST /uploads", "POST /invite/verify"):
             return response(404, {"error": {"code": "NOT_FOUND"}})
-        authorize((event.get("headers") or {}).get("authorization", ""), settings.invite_hash)
+        testing = authorize(
+            (event.get("headers") or {}).get("authorization", ""),
+            settings.invite_hash,
+            os.environ.get("TEST_INVITE_HASH", ""),
+        )
+        if testing:
+            try:
+                expires = instant(os.environ.get("TEST_INVITE_EXPIRES", ""))
+            except ValueError:
+                raise RequestError(401, "INVALID_INVITE", "Testing is disabled.") from None
+            if now() >= expires:
+                raise RequestError(401, "INVALID_INVITE", "Testing has ended.")
+            # Share the active album's controls, but never its object keys.
+            settings = replace(settings, prefix="testing", deadline=min(settings.deadline, expires))
         if not settings.uploads_open:
             raise RequestError(410, "COLLECTION_CLOSED", "The wedding collection is closed.")
         if route == "POST /invite/verify":

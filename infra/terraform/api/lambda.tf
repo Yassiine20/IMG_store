@@ -32,7 +32,7 @@ resource "aws_lambda_function" "signer" {
   depends_on       = [aws_dynamodb_table_item.initial, aws_iam_role_policy.signer]
 
   environment {
-    variables = {
+    variables = merge({
       SETTINGS_TABLE         = aws_dynamodb_table.settings.name
       UPLOADS_ENABLED        = tostring(var.uploads_enabled)
       UPLOAD_BUCKET          = data.terraform_remote_state.storage.outputs.uploads_bucket_name
@@ -44,6 +44,9 @@ resource "aws_lambda_function" "signer" {
       MAX_BATCH_SIZE         = var.max_batch_size
       MAX_CONCURRENT_UPLOADS = var.max_concurrent_uploads
       PRESIGN_TTL_SECONDS    = var.presign_ttl_seconds
-    }
+    }, var.testing == null ? {} : {
+      TEST_INVITE_HASH    = var.testing.invite_hash
+      TEST_INVITE_EXPIRES = var.testing.expires
+    })
   }
 }

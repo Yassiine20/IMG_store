@@ -90,3 +90,19 @@ variable "alert_emails" {
     error_message = "Use distinct email addresses without spaces."
   }
 }
+
+variable "testing" {
+  description = "Optional expiring benchmark invitation. Omit to disable testing."
+  type        = object({ invite_hash = string, expires = string })
+  default     = null
+  sensitive   = true
+  validation {
+    condition = var.testing == null ? true : (
+      can(regex("^[0-9a-f]{64}$", var.testing.invite_hash)) &&
+      var.testing.invite_hash != var.invite_token_hash &&
+      can(timecmp(var.testing.expires, var.testing.expires)) &&
+      can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", var.testing.expires))
+    )
+    error_message = "Use a distinct testing invite hash and a UTC expiry in YYYY-MM-DDTHH:MM:SSZ format."
+  }
+}

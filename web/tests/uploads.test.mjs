@@ -233,3 +233,14 @@ test('legacy invitation conflicts distinguish an inactive rehearsal from a wrong
     (err) => err instanceof InvitationConflict && err.message.includes('another event is active')
   );
 });
+
+test('Guest refreshes vary from 48 to 72 seconds while admin refreshes stay fixed', async (t) => {
+  const { nextGuestPollMs, ADMIN_POLL_MS } = await server.ssrLoadModule('/web/src/shared/constants.ts');
+  const random = t.mock.method(Math, 'random', () => 0);
+  assert.equal(nextGuestPollMs(), 48000);
+  random.mock.mockImplementation(() => 0.5);
+  assert.equal(nextGuestPollMs(), 60000);
+  random.mock.mockImplementation(() => 0.999999);
+  assert.equal(nextGuestPollMs(), 72000);
+  assert.equal(ADMIN_POLL_MS, 60000);
+});

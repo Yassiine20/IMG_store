@@ -93,6 +93,35 @@ class HandlerTests(unittest.TestCase):
             },
         )
 
+    def test_testing_invite_is_optional_and_scoped(self):
+        token = "b" * 43
+        event = {"routeKey": "POST /invite/verify", "headers": {"authorization": "Bearer " + token}}
+        self.assertEqual(handler(event, None)["statusCode"], 401)
+        with patch.dict(os.environ, TEST_INVITE_HASH=hashlib.sha256(token.encode()).hexdigest()):
+            self.assertEqual(handler(event, None)["statusCode"], 401)
+            with patch.dict(os.environ, TEST_INVITE_EXPIRES="2000-01-01T00:00:00Z"):
+                self.assertEqual(handler(event, None)["statusCode"], 401)
+            with patch.dict(os.environ, TEST_INVITE_EXPIRES="2098-01-01T00:00:00Z"):
+                result = json.loads(handler(event, None)["body"])
+                self.assertEqual(result["event"], "testing")
+                self.assertEqual(result["uploadDeadline"], "2098-01-01T00:00:00Z")
+                event.update(
+                    routeKey="POST /uploads",
+                    body=json.dumps({"senderName": "Test", "prefix": "wedding", "files": [self.file()]}),
+                )
+                for album in ("rehearsal", "wedding"):
+                    with patch.dict(os.environ, EVENT_PREFIX=album):
+                        fields = json.loads(handler(event, None)["body"])["results"][0]["upload"]["fields"]
+                        self.assertTrue(fields["key"].startswith("originals/testing/"))
+                        ordinary = self.post(
+                            [self.file()], sender={"senderName": "Guest", "prefix": "testing"}
+                        )
+                        self.assertTrue(
+                            ordinary[0]["upload"]["fields"]["key"].startswith(f"originals/{album}/")
+                        )
+                with patch.dict(os.environ, UPLOADS_ENABLED="false"):
+                    self.assertEqual(handler(event, None)["statusCode"], 410)
+
     def test_guest_validation(self):
         for sender in (
             {},

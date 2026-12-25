@@ -10,7 +10,7 @@ export function useLatest<T>(value: T) {
 }
 
 type Options = {
-  interval: number;
+  interval: number | (() => number);
   enabled?: boolean;
   immediate?: boolean;
   refreshKey?: string | number;
@@ -36,22 +36,23 @@ export function usePolling(
     }
     const trigger = () => void poll();
     if (immediate) trigger();
-    let edge: number | undefined;
-    function armBoundary() {
-      if (edge !== undefined || !boundary) return;
-      const delay = boundary - Date.now();
-      if (delay > 0 && delay <= interval) edge = window.setTimeout(trigger, delay + 100);
+    let timer: number;
+    function schedule() {
+      const delay = typeof interval === 'function' ? interval() : interval;
+      const remaining = boundary ? boundary - Date.now() : 0;
+      // Use the earlier of the next regular refresh and the opening/closing edge.
+      // Allow a small margin so the server sees the new state.
+      const next = remaining > 0 && remaining <= delay ? remaining + 100 : delay;
+      timer = window.setTimeout(() => {
+        schedule();
+        trigger();
+      }, next);
     }
-    armBoundary();
-    const timer = window.setInterval(() => {
-      armBoundary();
-      trigger();
-    }, interval);
+    schedule();
     document.addEventListener('visibilitychange', trigger);
     return () => {
       controller.abort();
-      window.clearInterval(timer);
-      window.clearTimeout(edge);
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', trigger);
     };
   }, [latest, enabled, interval, immediate, refreshKey, boundary]);

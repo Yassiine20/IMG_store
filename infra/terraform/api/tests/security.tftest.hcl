@@ -286,3 +286,29 @@ run "reject_bad_email" {
   }
   expect_failures = [var.alert_emails]
 }
+
+run "testing_off_by_default" {
+  command = plan
+  assert {
+    condition     = !contains(keys(aws_lambda_function.signer.environment[0].variables), "TEST_INVITE_HASH")
+    error_message = "Normal deployments must have no test invitation."
+  }
+}
+
+run "temporary_testing_invitation" {
+  command = plan
+  variables {
+    testing = {
+      invite_hash = "1111111111111111111111111111111111111111111111111111111111111111"
+      expires     = "2030-01-01T00:00:00Z"
+    }
+  }
+  assert {
+    condition = (
+      aws_lambda_function.signer.environment[0].variables["EVENT_PREFIX"] == var.event_prefix &&
+      aws_lambda_function.signer.environment[0].variables["TEST_INVITE_HASH"] == var.testing.invite_hash &&
+      aws_lambda_function.signer.environment[0].variables["TEST_INVITE_EXPIRES"] == var.testing.expires
+    )
+    error_message = "Testing must expire without changing the guest event."
+  }
+}

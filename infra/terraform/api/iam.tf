@@ -17,7 +17,7 @@ resource "aws_iam_role_policy" "signer" {
   role = aws_iam_role.signer.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
+    Statement = concat([{
       Effect   = "Allow"
       Action   = "s3:PutObject"
       Resource = "${data.terraform_remote_state.storage.outputs.uploads_bucket_arn}/originals/${var.event_prefix}/*"
@@ -32,6 +32,11 @@ resource "aws_iam_role_policy" "signer" {
       Effect   = "Allow"
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = "${aws_cloudwatch_log_group.signer.arn}:*"
-    }]
+    }], var.testing == null ? [] : [{
+      Effect    = "Allow"
+      Action    = "s3:PutObject"
+      Resource  = "${data.terraform_remote_state.storage.outputs.uploads_bucket_arn}/originals/testing/*"
+      Condition = { DateLessThan = { "aws:CurrentTime" = var.testing.expires } }
+    }])
   })
 }
